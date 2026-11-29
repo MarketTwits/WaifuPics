@@ -1,7 +1,9 @@
 package com.markettwits.waifupics.gallery.common
 
 import com.markettwits.cache.image.ImageCacheRepository
+import com.markettwits.image_action.api.ImageExportMetadata
 import com.markettwits.image_action.api.ImageLoader
+import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUiState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -14,7 +16,7 @@ interface GalleryRepository {
 
     suspend fun delete(id: List<Int>, url: List<String>)
 
-    suspend fun saveToGallery(url: String)
+    suspend fun saveToGallery(image: ImageFavoriteUi.Base)
 
     class Base(
         private val dataSource: ImageCacheRepository,
@@ -38,8 +40,17 @@ interface GalleryRepository {
             dataSource.deleteList(id, url)
         }
 
-        override suspend fun saveToGallery(url: String) {
-            imageLoader.saveToGallery(url)
+        override suspend fun saveToGallery(image: ImageFavoriteUi.Base) {
+            imageLoader.saveToGallery(
+                image.imageUrl,
+                ImageExportMetadata(
+                    id = image.id,
+                    savedAt = image.savedAt,
+                    artist = image.metadata?.artistName,
+                    source = image.metadata?.sourceUrl,
+                    tags = image.metadata?.tags.orEmpty()
+                )
+            )
         }
 
     }

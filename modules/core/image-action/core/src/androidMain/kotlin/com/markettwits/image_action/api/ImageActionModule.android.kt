@@ -15,5 +15,5 @@ actual val imageActionModule: Module = module {
     single<ImageIntentAction.Mutable> { ImageIntentActionImpl(context,get()) }
     single<ImageIntentAction.Action> { ImageIntentActionImpl(context,get()) }
     single<ImageIntentAction.ShareImage> { ImageIntentActionImpl(context,get()) }
-    single<ImageLoader> { ImageLoaderImpl(context,get()) }
+    single<ImageLoader> { ImageLoaderImpl(context) }
 }

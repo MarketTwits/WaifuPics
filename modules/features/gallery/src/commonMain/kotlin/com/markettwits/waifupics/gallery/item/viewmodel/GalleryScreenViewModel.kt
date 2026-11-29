@@ -11,13 +11,19 @@ import com.markettwits.waifupics.gallery.items.components.communication.GalleryS
 import com.markettwits.waifupics.gallery.items.components.copy.SystemService
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUiState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 
 interface GalleryScreenViewModel {
 
     fun onClickDelete()
 
     fun onClickSetImageAs()
+
+    val saveFailures: Flow<Unit>
 
     fun onClickSaveToGallery()
 
@@ -50,6 +56,9 @@ interface GalleryScreenViewModel {
         private val systemService: SystemService,
     ) : ViewModel(), GalleryScreenViewModel {
 
+        private val failedSaves = Channel<Unit>(Channel.CONFLATED)
+        override val saveFailures: Flow<Unit> = failedSaves.receiveAsFlow()
+
         override val labels: StateFlow<Labels> = labelsCommunication.state()
 
         override fun state(): StateFlow<ImageFavoriteUiState> = listCommunication.state()
@@ -75,9 +84,15 @@ interface GalleryScreenViewModel {
         }
 
         override fun onClickSaveToGallery() {
-            val image = currentImage().value
+            val image = currentImage().value as? ImageFavoriteUi.Base ?: return
             async.handleAsyncSingle {
-                repository.saveToGallery(image.imageUrl)
+                try {
+                    repository.saveToGallery(image)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failedSaves.trySend(Unit)
+                }
             }
         }
 

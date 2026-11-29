@@ -6,7 +6,6 @@ import com.markettwits.async.RunAsync
 import com.markettwits.async.dispatchersList
 import com.markettwits.cache.image.cacheDataSourceModule
 import com.markettwits.image_action.api.ImageIntentAction
-import com.markettwits.image_action.api.ImageLoader
 import com.markettwits.image_action.api.imageActionModule
 import com.markettwits.waifupics.gallery.common.FavoriteImageCacheToUiMapper
 import com.markettwits.waifupics.gallery.common.GalleryRepository
@@ -26,7 +25,6 @@ val galleryModule = module {
     includes(imageActionModule, cacheDataSourceModule)
     val communication = DetailCommunication.Base()
     val galleryCommunication = GalleryCommunication.Base()
-    single<ImageLoader> { get() }
     single { GalleryDeletion(get()) }
     single<GalleryRepository>{
         GalleryRepository.Base(

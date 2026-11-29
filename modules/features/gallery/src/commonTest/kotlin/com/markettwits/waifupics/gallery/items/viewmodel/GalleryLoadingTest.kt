@@ -104,6 +104,6 @@ class GalleryLoadingTest {
         override suspend fun observe() = snapshots()
         override suspend fun delete(id: Int) = Unit
         override suspend fun delete(id: List<Int>, url: List<String>) = Unit
-        override suspend fun saveToGallery(url: String) = Unit
+        override suspend fun saveToGallery(image: ImageFavoriteUi.Base) = Unit
     }
 }

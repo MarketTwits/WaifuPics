@@ -23,6 +23,7 @@ kotlin{
         implementation(libs.koin.core)
         implementation(libs.filekit.core)
         implementation(libs.coil.mp)
+        implementation(libs.kotlinx.io.core)
     }
     sourceSets.androidMain.dependencies {
         implementation(libs.core.ktx)
@@ -32,7 +33,10 @@ kotlin{
         implementation(libs.jna)
         implementation(libs.jna.platform)
     }
-    sourceSets.wasmJsMain.dependencies {
+    sourceSets.commonTest.dependencies {
+        implementation(kotlin("test"))
+    }
+    sourceSets.webMain.dependencies {
         implementation(libs.kotlinx.browser)
     }
 }

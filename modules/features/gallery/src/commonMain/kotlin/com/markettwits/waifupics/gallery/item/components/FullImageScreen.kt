@@ -10,8 +10,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -38,6 +41,9 @@ import com.markettwits.waifupics.gallery.items.components.animations.GalleryImag
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+import waifupics.modules.features.gallery.generated.resources.Res
+import waifupics.modules.features.gallery.generated.resources.gallery_save_failed
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -124,6 +130,11 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
         }
     }
     if (images.isEmpty()) return
+    val saveSnackbar = remember { SnackbarHostState() }
+    val saveFailedMessage = stringResource(Res.string.gallery_save_failed)
+    LaunchedEffect(viewModel, saveFailedMessage) {
+        viewModel.saveFailures.collect { saveSnackbar.showSnackbar(saveFailedMessage) }
+    }
     PrefetchGalleryBackdrops(images, pagerState)
     val page = pagerState.currentPage.coerceIn(images.indices)
     val displayedIndex = previewIndex?.coerceIn(images.indices) ?: page
@@ -228,5 +239,6 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
             }, actionsEnabled = previewIndex == null && !pagerState.isScrollInProgress && currentImage.id == displayed.id,
             onClickDeleteImage = viewModel::onClickDelete, onClickShareImage = viewModel::onClickShareImage,
             onHeightChanged = onBottomOverlayHeightChanged)
+        SnackbarHost(saveSnackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 }
