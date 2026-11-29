@@ -42,7 +42,7 @@ fun NavigationBody(modifier: Modifier = Modifier, contentPadding: PaddingValues 
                     contentDescription = if (isDarkTheme) "Switch to light theme" else "Switch to dark theme",
                     modifier = Modifier.size(WaifuSize.overlayIcon), tint = MaterialTheme.colorScheme.primary)
             }
-            items.forEach { item ->
+            navigationItems.forEach { item ->
                 NavigationDrawerItem(
                     label = { Text(item.title, style = MaterialTheme.typography.titleMedium) },
                     selected = selectedTitle == item.title,
@@ -55,4 +55,4 @@ fun NavigationBody(modifier: Modifier = Modifier, contentPadding: PaddingValues 
     }
 }
 
-private val items = listOf(NavigationItem.Home(), NavigationItem.Favorite(), NavigationItem.About())
+internal val navigationItems = listOf(NavigationItem.Home(), NavigationItem.Favorite(), NavigationItem.About())

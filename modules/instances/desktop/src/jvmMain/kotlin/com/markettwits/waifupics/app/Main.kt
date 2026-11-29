@@ -2,7 +2,9 @@ package com.markettwits.waifupics.app
 
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.window.application
 import com.markettwits.core_ui.provider.SetContentLocal
 import com.markettwits.waifupics.root.core.DefaultWaifuPicsApp
@@ -23,11 +25,12 @@ fun main() {
     application {
         Window(
             title = "WaifuPics",
+            state = rememberWindowState(width = 1120.dp, height = 760.dp),
             icon = appIcon,
             onCloseRequest = { exitApplication() }
         ) {
             SetContentLocal({}) {
-                 MainScreen()
+                MainScreen(limitArtworkToSource = true)
             }
         }
     }

@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBackIosNew
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -47,23 +49,24 @@ internal fun BoxScope.TopBarScreenImage(
     position: Int,
     total: Int,
     informationEnabled: Boolean = true,
+    matte: Boolean = false,
+    isZoomed: Boolean = false,
+    onToggleZoom: (() -> Unit)? = null,
     onClickGoBack : () -> Unit
 ) {
     var infoImage by remember {
         mutableStateOf(false)
     }
+    val foreground = if (matte) MaterialTheme.colorScheme.onSurface else Color.White
+    val bar = if (matte) Modifier.background(MaterialTheme.colorScheme.surface)
+        else Modifier.background(Brush.verticalGradient(listOf(BlackScrim, Color.Transparent)))
     AnimatedVisibility(
         visible = showUI,
         enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { -it / 3 },
         exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 3 },
     ) {
         Row(
-            Modifier
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(BlackScrim, Color.Transparent)
-                    )
-                )
+            bar
                 .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
                 .padding(start = 5.dp, end = 8.dp)
                 .padding(vertical = 10.dp)
@@ -73,16 +76,21 @@ internal fun BoxScope.TopBarScreenImage(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             IconButton(onClick = onClickGoBack) {
-                Icon(Icons.Default.ArrowBackIosNew, "Back", Modifier.size(22.dp), tint = Color.White)
+                Icon(Icons.Default.ArrowBackIosNew, "Back", Modifier.size(22.dp), tint = foreground)
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(createdDate, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(createdDate, color = foreground, style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(Res.string.gallery_viewer_position, position, total),
-                    color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
+                    color = foreground.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
+            }
+            if (onToggleZoom != null) IconButton(onClick = onToggleZoom, enabled = informationEnabled) {
+                Icon(if (isZoomed) Icons.Outlined.ZoomOutMap else Icons.Outlined.ZoomIn,
+                    stringResource(if (isZoomed) Res.string.gallery_reset_zoom else Res.string.gallery_zoom_in),
+                    Modifier.size(22.dp), tint = foreground)
             }
             IconButton(onClick = { infoImage = !infoImage }, enabled = informationEnabled) {
                 Icon(Icons.Default.MoreVert, stringResource(Res.string.image_information), Modifier.size(22.dp),
-                    tint = Color.White.copy(alpha = if (informationEnabled) 1f else 0.4f))
+                    tint = foreground.copy(alpha = if (informationEnabled) 1f else 0.4f))
             }
             if (infoImage) {
                 InfoImageBottomSheet {

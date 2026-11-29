@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.markettwits.theme.components.WaifuSpacing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,6 +49,7 @@ fun AboutScreen(paddingValues: PaddingValues) {
 
     Column(
         modifier = Modifier
+            .fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 760.dp)
             .padding(top = paddingValues.calculateTopPadding())
             .fillMaxSize()
             .navigationBarsPadding()

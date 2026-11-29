@@ -4,9 +4,15 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -15,6 +21,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.draw.clip
+import com.markettwits.core_ui.components.design.WaifuOverlayButton
+import com.markettwits.core_ui.components.image.LocalArtworkUpscaling
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -42,6 +51,7 @@ import org.jetbrains.compose.resources.stringResource
 import waifupics.modules.features.random.image.generated.resources.Res
 import waifupics.modules.features.random.image.generated.resources.retry_loading
 import waifupics.modules.features.random.image.generated.resources.feed_load_failed
+import waifupics.modules.features.random.image.generated.resources.image_information
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -49,6 +59,7 @@ fun RandomImageScreen(
     randomImageViewModel: ImageViewModel = ApplicationViewModel(),
     filterViewModel: AgeRatingFilterViewModel = ApplicationViewModel(),
     paddingValues: PaddingValues,
+    showSupportingPane: Boolean = false,
     onViewerVisibilityChanged: (Boolean) -> Unit = {},
 ) {
     val state by randomImageViewModel.state().collectAsState()
@@ -111,6 +122,13 @@ fun RandomImageScreen(
     }
     val activeImage = images.getOrNull(currentIndex) as? RandomImageState.Success
     val actionsReady = !pagerState.isScrollInProgress && requestedPage == null
+    val loadedImage = (imageState as? ImageState.Success)?.takeIf {
+        it.id == activeImage?.id && it.networkUrl == activeImage?.imageUrl
+    }
+    val openInfo: () -> Unit = { activeImage?.let { information = ImageDetails(it, loadedImage) } }
+    val loadingNext = isFetching && (images.isEmpty() || currentIndex == images.lastIndex)
+    val isFavorite = activeImage?.id in favorites
+    val matte = !LocalArtworkUpscaling.current || showSupportingPane
 
     SharedTransitionLayout {
         LaunchedEffect(fullscreenTransition) {
@@ -122,111 +140,156 @@ fun RandomImageScreen(
             }
         }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            Box(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center
-            ) {
-                BoxWithConstraints(
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val compactControls = !showSupportingPane && maxHeight - paddingValues.calculateTopPadding() -
+                    paddingValues.calculateBottomPadding() < 420.dp
+                val contentFrame = if (showSupportingPane) {
+                    Modifier.widthIn(max = 1480.dp).fillMaxSize().padding(paddingValues).padding(24.dp)
+                } else {
                     Modifier.fillMaxSize()
-                ) {
-                    val compactControls = maxHeight - paddingValues.calculateTopPadding() -
-                        paddingValues.calculateBottomPadding() < 420.dp
-                    if (!hasImages) {
-                        when (state) {
-                            is RandomImageState.Error -> ImageFuckup(randomImageViewModel::retryLoading)
-                            else -> ImageLoading()
-                        }
-                    } else {
-                        VerticalPager(
-                            state = pagerState,
-                            key = { page -> (images.getOrNull(page) as? RandomImageState.Success)?.id ?: page },
-                            modifier = Modifier.fillMaxSize(),
-                            userScrollEnabled = fullscreen == null && information == null,
-                            pageSpacing = 0.dp,
-                            beyondViewportPageCount = 1
-                        ) { page ->
-                            val image = images.getOrNull(page) as? RandomImageState.Success
-                            if (image != null) {
-                                with(this@SharedTransitionLayout) {
-                                    ImageCardContent(
-                                        imageUrl = image.imageUrl,
-                                        id = image.id,
-                                        colorPalette = image.colorPalette,
-                                        animateBackground = page == pagerState.currentPage &&
-                                            !pagerState.isScrollInProgress && fullscreen == null && information == null,
-                                        sharedKey = "image_${image.id}",
-                                        fullscreenTransition = fullscreenTransition,
-                                        isFullscreenImage = fullscreen?.key == "image_${image.id}",
-                                        onChangeImageState = {
-                                            randomImageViewModel.obtainImageState(image.id, image.imageUrl, it)
-                                        },
-                                        onDoubleTapFavorite = {
-                                            fullscreen == null && actionsReady && page == pagerState.settledPage &&
-                                                randomImageViewModel.onDoubleTapFavorite(image.id)
-                                        },
-                                        onOpenFullScreen = { painter ->
-                                            if (fullscreen == null && actionsReady && page == pagerState.settledPage)
-                                                fullscreen = FullscreenData(image, painter, true)
-                                        }
-                                    )
+                }
+                Row(Modifier.align(Alignment.Center).then(contentFrame),
+                    horizontalArrangement = Arrangement.spacedBy(if (showSupportingPane) 20.dp else 0.dp)) {
+                    val shape = MaterialTheme.shapes.large
+                    val stage = when {
+                        showSupportingPane -> Modifier.clip(shape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                        matte -> Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        else -> Modifier
+                    }
+                    Box(Modifier.weight(1f).fillMaxHeight()
+                        .then(if (compactControls) Modifier.padding(bottom = 58.dp) else Modifier)
+                        .then(stage), contentAlignment = Alignment.Center) {
+                        if (!hasImages) {
+                            when (state) {
+                                is RandomImageState.Error -> ImageFuckup(randomImageViewModel::retryLoading)
+                                else -> ImageLoading()
+                            }
+                        } else {
+                            VerticalPager(
+                                state = pagerState,
+                                key = { page -> (images.getOrNull(page) as? RandomImageState.Success)?.id ?: page },
+                                modifier = Modifier.fillMaxSize(),
+                                userScrollEnabled = fullscreen == null && information == null,
+                                pageSpacing = 0.dp,
+                                beyondViewportPageCount = 1
+                            ) { page ->
+                                val image = images.getOrNull(page) as? RandomImageState.Success
+                                if (image != null) {
+                                    with(this@SharedTransitionLayout) {
+                                        ImageCardContent(
+                                            imageUrl = image.imageUrl,
+                                            id = image.id,
+                                            colorPalette = image.colorPalette,
+                                            showSupportingPane = showSupportingPane,
+                                            animateBackground = page == pagerState.currentPage &&
+                                                !pagerState.isScrollInProgress && fullscreen == null && information == null,
+                                            sharedKey = "image_${image.id}",
+                                            fullscreenTransition = fullscreenTransition,
+                                            isFullscreenImage = fullscreen?.key == "image_${image.id}",
+                                            onChangeImageState = {
+                                                randomImageViewModel.obtainImageState(image.id, image.imageUrl, it)
+                                            },
+                                            onDoubleTapFavorite = {
+                                                fullscreen == null && actionsReady && page == pagerState.settledPage &&
+                                                    randomImageViewModel.onDoubleTapFavorite(image.id)
+                                            },
+                                            onOpenFullScreen = { painter ->
+                                                if (fullscreen == null && actionsReady && page == pagerState.settledPage)
+                                                    fullscreen = FullscreenData(image, painter, true)
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    if (showSupportingPane) FeedSupportingPane(
+                        image = activeImage,
+                        loadedImage = loadedImage,
+                        isFavorite = isFavorite,
+                        actionsReady = actionsReady && fullscreen == null,
+                        isLoadingNext = loadingNext,
+                        onInfo = openInfo,
+                        onFavorite = randomImageViewModel::onClickAddToFavorite,
+                        onShare = randomImageViewModel::onClickShareImage,
+                        onNext = randomImageViewModel::fetchRandomImage,
+                        onFilter = filterViewModel::toggle,
+                        modifier = Modifier.width(272.dp).fillMaxHeight()
+                    )
+                }
+
+                if (!showSupportingPane) {
                     fullscreenTransition.AnimatedVisibility(
                         visible = { !it }, modifier = Modifier.align(Alignment.BottomCenter),
                         enter = fadeIn(tween(200)), exit = fadeOut(tween(140))
                     ) {
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp)
+                        Box(Modifier.fillMaxWidth().height(if (compactControls) 80.dp else 260.dp)
                             .background(Brush.verticalGradient(listOf(Color.Transparent,
                                 MaterialTheme.colorScheme.background.copy(alpha = 0.94f)))))
                     }
-                    Box(Modifier.fillMaxSize().padding(paddingValues)) {
+                }
+
+                Box(Modifier.fillMaxSize().padding(paddingValues)) {
+                    if (!showSupportingPane) {
                         fullscreenTransition.AnimatedVisibility(
                             visible = { !it }, modifier = Modifier.fillMaxSize(),
                             enter = fadeIn(tween(200)), exit = fadeOut(tween(140))
                         ) {
                             Box(Modifier.fillMaxSize()) {
-                                activeImage?.let { image ->
+                                if (!compactControls) activeImage?.let { image ->
                                     BottomImageInfo(
-                                        modifier = Modifier.align(Alignment.BottomStart)
+                                        modifier = Modifier.align(Alignment.BottomStart).widthIn(max = 440.dp)
                                             .fillMaxWidth().padding(start = 20.dp, end = 88.dp, bottom = 20.dp),
                                         imageData = image.imageData,
                                         colorPalette = image.colorPalette,
-                                        loadedImage = (imageState as? ImageState.Success)?.takeIf {
-                                            it.id == image.id && it.networkUrl == image.imageUrl
-                                        },
-                                        compact = compactControls,
+                                        loadedImage = loadedImage,
+                                        compact = false,
                                         infoEnabled = actionsReady && fullscreen == null,
-                                        onInfo = {
-                                            information = ImageDetails(image, (imageState as? ImageState.Success)?.takeIf {
-                                                it.id == image.id && it.networkUrl == image.imageUrl
-                                            })
-                                        }
+                                        onInfo = openInfo
                                     )
                                 }
-                                VerticalControlPanel(
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 16.dp),
-                                    imageState = imageState,
-                                    actionsReady = actionsReady && fullscreen == null,
-                                    showLabels = !compactControls,
-                                    isLoadingNext = isFetching && (images.isEmpty() || currentIndex == images.lastIndex),
-                                    isFavorite = activeImage?.id in favorites,
-                                    imageId = activeImage?.id,
-                                    onClickAddToFavorite = randomImageViewModel::onClickAddToFavorite,
-                                    onClickFetchRandomImage = randomImageViewModel::fetchRandomImage,
-                                    onClickShareImage = randomImageViewModel::onClickShareImage,
-                                    onClickFilter = filterViewModel::toggle
-                                )
+                                Row(
+                                    modifier = if (compactControls) {
+                                        Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
+                                            .horizontalScroll(rememberScrollState())
+                                    } else {
+                                        Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 16.dp)
+                                    },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    VerticalControlPanel(
+                                        imageState = imageState,
+                                        actionsReady = actionsReady && fullscreen == null,
+                                        showLabels = !compactControls,
+                                        horizontal = compactControls,
+                                        isLoadingNext = loadingNext,
+                                        isFavorite = isFavorite,
+                                        imageId = activeImage?.id,
+                                        onClickAddToFavorite = randomImageViewModel::onClickAddToFavorite,
+                                        onClickFetchRandomImage = randomImageViewModel::fetchRandomImage,
+                                        onClickShareImage = randomImageViewModel::onClickShareImage,
+                                        onClickFilter = filterViewModel::toggle
+                                    )
+                                    if (compactControls && activeImage != null) {
+                                        WaifuOverlayButton(stringResource(Res.string.image_information), openInfo,
+                                            enabled = actionsReady && fullscreen == null) {
+                                            Icon(Icons.Outlined.Info, contentDescription = null)
+                                        }
+                                    }
+                                }
                             }
                         }
-                        SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter).padding(top = 68.dp))
-                        AgeRatingFilter(viewModel = filterViewModel)
-                        information?.let { details ->
-                            ImageInformationSheet(details.image, (imageState as? ImageState.Success)?.takeIf {
-                                it.id == details.image.id && it.networkUrl == details.image.imageUrl
-                            } ?: details.loadedImage, onDismiss = { information = null })
-                        }
+                    }
+                    SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter)
+                        .widthIn(max = 560.dp).padding(top = if (showSupportingPane) 16.dp else 68.dp))
+                    AgeRatingFilter(viewModel = filterViewModel)
+                    information?.let { details ->
+                        ImageInformationSheet(details.image, (imageState as? ImageState.Success)?.takeIf {
+                            it.id == details.image.id && it.networkUrl == details.image.imageUrl
+                        } ?: details.loadedImage, onDismiss = { information = null })
                     }
                 }
             }

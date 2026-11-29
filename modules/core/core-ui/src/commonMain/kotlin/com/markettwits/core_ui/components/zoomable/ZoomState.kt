@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import com.markettwits.core_ui.components.image.fitArtworkSize
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -121,34 +122,23 @@ class ZoomState(
      *
      * @param size The content size, for example an image size in pixel.
      */
-    fun setContentSize(size: Size) {
-        if (!size.validPixels() || contentSize == size) return
+    fun setContentSize(size: Size, allowUpscaling: Boolean = true) {
+        if (!size.validPixels() || (contentSize == size && this.allowUpscaling == allowUpscaling)) return
         contentSize = size
+        this.allowUpscaling = allowUpscaling
         doubleTapStage = if (abs(scale - 1f) < 0.001f) ImageZoomStage.Fit else ImageZoomStage.Gesture
         stopMotion()
         updateFitContentSize()
     }
 
+    private var allowUpscaling = true
     private var fitContentSize = Size.Zero
+
     private fun updateFitContentSize() {
-        if (!layoutSize.validPixels()) {
-            fitContentSize = Size.Zero
-            return
-        }
-
-        if (!contentSize.validPixels()) {
-            fitContentSize = layoutSize
-            return
-        }
-
-        val contentAspectRatio = contentSize.width / contentSize.height
-        val layoutAspectRatio = layoutSize.width / layoutSize.height
-
-        fitContentSize = if (contentAspectRatio > layoutAspectRatio) {
-            contentSize * (layoutSize.width / contentSize.width)
-        } else {
-            contentSize * (layoutSize.height / contentSize.height)
-        }
+        fitContentSize = fitArtworkSize(contentSize, layoutSize, allowUpscaling)
+        val bounds = calculateNewBounds(scale)
+        _offsetX.updateBounds(bounds.left, bounds.right)
+        _offsetY.updateBounds(bounds.top, bounds.bottom)
     }
 
     /** Reset the scale and the offsets. */
@@ -245,9 +235,12 @@ class ZoomState(
         animateScale(targetScale, position, animationSpec)
     }
 
+    suspend fun changeScaleAtCenter(targetScale: Float, animationSpec: AnimationSpec<Float> = spring()) =
+        changeScale(targetScale, Offset(layoutSize.width / 2f, layoutSize.height / 2f), animationSpec)
+
     /** Geometry-aware zoom. Matching stages are skipped; a manual transform returns to fit. */
     suspend fun zoomOnDoubleTap(position: Offset) {
-        val geometry = ImageZoomGeometry.calculate(layoutSize, contentSize, maxScale) ?: return
+        val geometry = ImageZoomGeometry.calculate(layoutSize, contentSize, maxScale, allowUpscaling) ?: return
         val next = geometry.nextStage(doubleTapStage, scale) ?: return
         doubleTapStage = next
         animateScale(geometry.scale(next), position, tween(250, easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)))

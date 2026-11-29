@@ -18,6 +18,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import com.markettwits.core_ui.components.image.LocalArtworkUpscaling
+import com.markettwits.core_ui.components.image.fitArtworkSize
 
 /** Only the fitted artwork shares bounds; the backdrop and controls have their own transitions. */
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -44,19 +46,12 @@ internal fun HomeSharedImage(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val allowUpscaling = LocalArtworkUpscaling.current
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val fitted = fitHomeImage(painter.intrinsicSize, Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()))
+        val fitted = fitArtworkSize(painter.intrinsicSize,
+            Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), allowUpscaling)
         Image(painter, description, contentScale = ContentScale.Fit,
             modifier = imageTransition.image(Modifier.size(
                 with(density) { fitted.width.toDp() }, with(density) { fitted.height.toDp() })))
     }
-}
-
-internal fun fitHomeImage(image: Size, viewport: Size): Size {
-    if (!viewport.width.isFinite() || !viewport.height.isFinite() || viewport.width <= 0 || viewport.height <= 0)
-        return Size.Zero
-    if (!image.width.isFinite() || !image.height.isFinite() || image.width <= 0 || image.height <= 0)
-        return viewport
-    val scale = minOf(viewport.width / image.width, viewport.height / image.height)
-    return image * scale
 }

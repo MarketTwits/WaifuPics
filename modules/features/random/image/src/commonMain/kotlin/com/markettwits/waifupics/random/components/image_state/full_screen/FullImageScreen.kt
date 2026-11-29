@@ -14,6 +14,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import com.markettwits.core_ui.components.design.WaifuOverlayButton
+import com.markettwits.core_ui.components.image.LocalArtworkUpscaling
 import com.markettwits.core_ui.components.zoomable.ScrollGesturePropagation
 import com.markettwits.core_ui.components.zoomable.rememberZoomState
 import com.markettwits.core_ui.components.zoomable.zoomable
@@ -70,6 +73,7 @@ internal fun FullImageScreen(
     isVisible: Boolean,
     onDismiss: () -> Unit
 ) {
+    val allowUpscaling = LocalArtworkUpscaling.current
     val zoomState = rememberZoomState(maxScale = 25f)
     val context = LocalPlatformContext.current
     val imageRequest = remember(context, imageUrl) {
@@ -110,10 +114,10 @@ internal fun FullImageScreen(
     // Consume repeated Back presses until the return transition has disposed the viewer.
     BackHandler(enabled = true, onBack = close)
     LaunchedEffect(isVisible) { if (isVisible) focusRequester.requestFocus() }
-    LaunchedEffect(painter) {
+    LaunchedEffect(painter, allowUpscaling) {
         val success = fullState as? AsyncImagePainter.State.Success
         zoomState.setContentSize(if (painter === fullPainter && success != null)
-            Size(success.result.image.width.toFloat(), success.result.image.height.toFloat()) else preview.intrinsicSize)
+            Size(success.result.image.width.toFloat(), success.result.image.height.toFloat()) else preview.intrinsicSize, allowUpscaling)
     }
     LaunchedEffect(isZoomed) {
         if (isZoomed) { returnJob?.cancel(); dragOffset = 0f }
@@ -140,7 +144,7 @@ internal fun FullImageScreen(
         val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val dragProgress = (abs(dragOffset) / (heightPx * 0.45f)).coerceIn(0f, 1f)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - dragProgress * 0.7f }) {
-            AnimatedImageBackground(preview, colorPalette,
+            if (allowUpscaling) AnimatedImageBackground(preview, colorPalette,
                 animate = isVisible && !transitionRunning && !closing && dragOffset == 0f)
         }
         // Keep one full-screen zoom viewport so scaling never changes its size or focal point.
@@ -191,6 +195,18 @@ internal fun FullImageScreen(
                     stringResource(Res.string.retry_loading), { retryAttempt++ }) {
                     Icon(Icons.Outlined.Refresh, null, Modifier.size(22.dp))
                 }
+                if (!allowUpscaling) {
+                    FullImageButton(stringResource(Res.string.zoom_out), {
+                        scope.launch { zoomState.changeScaleAtCenter(zoomState.scale / 1.5f, tween(160)) }
+                    }, enabled = isZoomed) {
+                        Icon(Icons.Filled.Remove, null, Modifier.size(22.dp))
+                    }
+                    FullImageButton(stringResource(Res.string.zoom_in), {
+                        scope.launch { zoomState.changeScaleAtCenter(zoomState.scale * 1.5f, tween(160)) }
+                    }, enabled = zoomState.scale < zoomState.maxScale) {
+                        Icon(Icons.Filled.Add, null, Modifier.size(22.dp))
+                    }
+                }
                 AnimatedVisibility(isZoomed, enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
@@ -214,6 +230,6 @@ internal fun shouldDismissHomeImage(offset: Float, velocity: Float, threshold: F
     abs(offset) >= threshold || (abs(offset) >= minimumFlingDistance && abs(velocity) >= minimumVelocity && offset * velocity > 0)
 
 @Composable
-private fun FullImageButton(description: String, onClick: () -> Unit, content: @Composable () -> Unit) {
-    WaifuOverlayButton(description, onClick, content = content)
+private fun FullImageButton(description: String, onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
+    WaifuOverlayButton(description, onClick, enabled = enabled, content = content)
 }

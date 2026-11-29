@@ -11,7 +11,7 @@ fun main() {
     DefaultWaifuPicsApp()
     ComposeViewport {
         SetContentLocal({}) {
-            MainScreen()
+            MainScreen(limitArtworkToSource = true)
         }
     }
 }

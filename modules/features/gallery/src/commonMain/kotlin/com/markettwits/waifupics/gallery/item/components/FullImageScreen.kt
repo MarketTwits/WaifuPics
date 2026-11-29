@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -17,15 +18,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import com.markettwits.core_ui.components.image.LocalArtworkUpscaling
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import coil3.compose.AsyncImage
-import androidx.compose.ui.layout.ContentScale
 import com.markettwits.core_ui.provider.ApplicationViewModel
-import com.markettwits.waifupics.gallery.common.rememberGalleryImageRequest
 import com.markettwits.waifupics.gallery.common.GalleryDeletion
 import org.koin.compose.koinInject
 import com.markettwits.core_ui.components.zoomable.rememberZoomState
@@ -33,7 +35,6 @@ import com.markettwits.core_ui.components.zoomable.ZoomState
 import androidx.compose.ui.geometry.Offset
 import com.markettwits.waifupics.gallery.item.components.bottomBar.BottomBarScreenImage
 import com.markettwits.waifupics.gallery.item.components.image.ZoomablePagerImage
-import com.markettwits.waifupics.gallery.item.components.image.GalleryImageBackdrop
 import com.markettwits.waifupics.gallery.item.components.image.PrefetchGalleryBackdrops
 import com.markettwits.waifupics.gallery.item.components.topbar.TopBarScreenImage
 import com.markettwits.waifupics.gallery.item.viewmodel.GalleryScreenViewModel
@@ -56,6 +57,8 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
     onCurrentImageChanged: (Int) -> Unit = {}, onClickPop: () -> Unit) {
     val viewModel: GalleryScreenViewModel = ApplicationViewModel()
     val deletion = koinInject<GalleryDeletion>()
+    val matte = !LocalArtworkUpscaling.current
+    val focusRequester = remember { FocusRequester() }
     val currentImage by viewModel.currentImage().collectAsState()
     val state by viewModel.state().collectAsState()
     val images = remember(state.items) { state.items.filterIsInstance<ImageFavoriteUi.Base>() }
@@ -145,7 +148,8 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
             })
         }
     }
-    PrefetchGalleryBackdrops(images, pagerState)
+    if (!matte) PrefetchGalleryBackdrops(images, pagerState)
+    LaunchedEffect(matte) { if (matte) focusRequester.requestFocus() }
     val page = pagerState.currentPage.coerceIn(images.indices)
     val displayedIndex = previewIndex?.coerceIn(images.indices) ?: page
     val displayed = images[displayedIndex]
@@ -153,8 +157,27 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
     val controlsVisible = showUI && dragOffset == 0f && !busy
     val imageOffset = if (dragActive) dragOffset else dismissOffset.value
     val dismissProgress = (imageOffset / (dismissThreshold * 3)).coerceIn(0f, 1f)
-    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), pageSpacing = 12.dp,
+    val keyboard = if (matte) Modifier.focusRequester(focusRequester).onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyUp) false else when (event.key) {
+            Key.Escape -> { close(); true }
+            Key.DirectionLeft, Key.DirectionRight -> {
+                if (!busy && previewIndex == null && activeZoom?.scale == 1f) {
+                    val step = if (event.key == Key.DirectionLeft) -1 else 1
+                    val target = (page + step).coerceIn(images.indices)
+                    if (target != page) scope.launch { pagerState.animateScrollToPage(target) }
+                    true
+                } else false
+            }
+            else -> false
+        }
+    }.focusable() else Modifier
+    BoxWithConstraints(modifier.fillMaxSize().then(keyboard).background(
+        if (matte) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.background)) {
+        val showFilmstrip = !matte || maxHeight >= 440.dp
+        val artworkInsets = if (matte) Modifier.padding(horizontal = 16.dp).padding(
+            top = 72.dp, bottom = if (showFilmstrip && images.size > 1) 148.dp else 80.dp
+        ) else Modifier
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize().then(artworkInsets), pageSpacing = 12.dp,
             beyondViewportPageCount = 1, userScrollEnabled = !busy && previewIndex == null,
             flingBehavior = PagerDefaults.flingBehavior(pagerState), key = { images[it].id }) { index ->
             val image = images[index]
@@ -218,15 +241,23 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
             }
         }
         if (previewIndex != null) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                GalleryImageBackdrop(displayed, showUI)
-                AsyncImage(model = rememberGalleryImageRequest(displayed), contentDescription = null,
-                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            Box(Modifier.fillMaxSize().background(
+                if (matte) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.background
+            ).then(artworkInsets)) {
+                ZoomablePagerImage(displayed, rememberZoomState(), showUI, active = false,
+                    resetZoom = false, frameScale = 1f, imageTransition = null, onItemClick = {})
             }
         }
         TopBarScreenImage(showUI = controlsVisible, createdDate = displayed.created,
             position = displayedIndex + 1, total = images.size,
             informationEnabled = previewIndex == null && !pagerState.isScrollInProgress && currentImage.id == displayed.id,
+            matte = matte,
+            isZoomed = (activeZoom?.scale ?: 1f) > 1.01f,
+            onToggleZoom = if (matte) ({
+                activeZoom?.let { zoom ->
+                    scope.launch { zoom.changeScaleAtCenter(if (zoom.scale > 1.01f) 1f else 2f, tween(160)) }
+                }
+            }) else null,
             onClickGoBack = close)
         BottomBarScreenImage(showUI = controlsVisible, images = images, selectedIndex = displayedIndex,
             onPreview = {
@@ -248,7 +279,7 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
                 }
             }, actionsEnabled = previewIndex == null && !pagerState.isScrollInProgress && currentImage.id == displayed.id,
             onClickDeleteImage = viewModel::onClickDelete, onClickShareImage = viewModel::onClickShareImage,
-            onHeightChanged = onBottomOverlayHeightChanged)
+            onHeightChanged = onBottomOverlayHeightChanged, matte = matte, showFilmstrip = showFilmstrip)
         SnackbarHost(actionSnackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 }

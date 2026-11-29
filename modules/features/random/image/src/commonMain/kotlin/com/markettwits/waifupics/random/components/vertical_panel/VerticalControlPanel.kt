@@ -31,6 +31,7 @@ fun VerticalControlPanel(
     imageState: ImageState,
     actionsReady: Boolean,
     showLabels: Boolean = true,
+    horizontal: Boolean = false,
     isLoadingNext: Boolean = false,
     isFavorite: Boolean,
     imageId: Int?,
@@ -56,18 +57,13 @@ fun VerticalControlPanel(
             heartScale.snapTo(1f)
         }
     }
-    Column(
-        modifier = modifier.width(48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    val actions: @Composable () -> Unit = {
         ActionButton(
             label = if (isFavorite) "Saved" else "Save",
             description = if (isFavorite) "Remove from favorites" else "Add to favorites",
             icon = painterResource(if (isFavorite) Res.drawable.ic_heart_solid else Res.drawable.ic_heart),
             enabled = loaded,
             showLabel = labelsVisible,
-            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary,
             iconScale = heartScale.value,
             onClick = onClickAddToFavorite
         )
@@ -76,6 +72,15 @@ fun VerticalControlPanel(
             painterResource(Res.drawable.ic_refresh), actionsReady && !isLoadingNext,
             showLabel = labelsVisible, isLoading = isLoadingNext, onClick = onClickFetchRandomImage)
         ActionButton("Filter", "Age rating filters", painterResource(Res.drawable.ic_filter), true, showLabel = labelsVisible, onClick = onClickFilter)
+    }
+    if (horizontal) {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            actions()
+        }
+    } else {
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            actions()
+        }
     }
 }
 
@@ -92,7 +97,7 @@ private fun ActionButton(
     onClick: () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.width(48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

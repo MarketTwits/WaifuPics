@@ -7,6 +7,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import com.markettwits.core_ui.components.image.LocalArtworkUpscaling
+import com.markettwits.core_ui.components.image.fitArtworkSize
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -26,16 +29,18 @@ import waifupics.modules.features.gallery.generated.resources.*
 internal fun ZoomablePagerImage(image: ImageFavoriteUi, zoomState: ZoomState,
     uiEnabled: Boolean, active: Boolean, resetZoom: Boolean, frameScale: Float,
     imageTransition: GalleryImageTransition?, onItemClick: () -> Unit) {
-    var contentSize by remember(image.id) { mutableStateOf(Size(image.width.toFloat(), image.height.toFloat())) }
-    val painter = rememberAsyncImagePainter(model = rememberGalleryImageRequest(image), contentScale = ContentScale.Fit,
+    val allowUpscaling = LocalArtworkUpscaling.current
+    val density = LocalDensity.current
+    var contentSize by remember(image.id, image.imageUrl) { mutableStateOf(Size(image.width.toFloat(), image.height.toFloat())) }
+    val painter = rememberAsyncImagePainter(model = rememberGalleryImageRequest(image, originalSize = true), contentScale = ContentScale.Fit,
         onSuccess = {
             val size = Size(it.result.image.width.toFloat(), it.result.image.height.toFloat())
             if (size.width > 0 && size.height > 0) {
                 contentSize = size
-                zoomState.setContentSize(size)
             }
         })
     val loadState by painter.state.collectAsState()
+    LaunchedEffect(contentSize, allowUpscaling) { zoomState.setContentSize(contentSize, allowUpscaling) }
     var loading by remember(image.id) { mutableStateOf(false) }
     LaunchedEffect(loadState) {
         loading = false
@@ -43,11 +48,11 @@ internal fun ZoomablePagerImage(image: ImageFavoriteUi, zoomState: ZoomState,
     }
     LaunchedEffect(resetZoom) { if (resetZoom) zoomState.reset() }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        GalleryImageBackdrop(image, uiEnabled, fallback = painter)
-        val ratio = if (contentSize.width > 0 && contentSize.height > 0) contentSize.width / contentSize.height else 1f
-        // Change layout bounds, so shared return starts at the actual dragged image size.
-        val width = minOf(maxWidth, maxHeight * ratio) * frameScale
-        val height = minOf(maxHeight, maxWidth / ratio) * frameScale
+        if (allowUpscaling) GalleryImageBackdrop(image, uiEnabled, fallback = painter)
+        val fitted = fitArtworkSize(contentSize,
+            Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), allowUpscaling) * frameScale
+        val width = with(density) { fitted.width.toDp() }
+        val height = with(density) { fitted.height.toDp() }
         Box(Modifier.fillMaxSize().zoomable(zoomState = zoomState,
             zoomEnabled = active && loadState is AsyncImagePainter.State.Success && imageTransition?.running != true && frameScale == 1f,
             onTap = { onItemClick() }),

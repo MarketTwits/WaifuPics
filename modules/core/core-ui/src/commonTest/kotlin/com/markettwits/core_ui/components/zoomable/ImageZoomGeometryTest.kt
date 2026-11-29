@@ -8,6 +8,15 @@ class ImageZoomGeometryTest {
     private fun geometry(viewport: Size = Size(100f, 200f), image: Size = Size(300f, 300f), limit: Float = 8f) =
         ImageZoomGeometry.calculate(viewport, image, limit)!!
 
+    @Test fun cappedFitUsesActualImagePixelsAsTheBaseForZoom() {
+        val geometry = ImageZoomGeometry.calculate(
+            Size(1000f, 800f), Size(500f, 400f), maxScale = 5f, allowUpscaling = false
+        )!!
+        assertEquals(1f, geometry.originalScale)
+        assertEquals(2f, geometry.coverScale)
+        assertEquals(ImageZoomStage.Cover, geometry.nextStage(ImageZoomStage.Fit, 1f))
+    }
+
     @Test fun usesImageAndViewportPixelsInsteadOfAFixedMultiplier() {
         val square = geometry()
         assertEquals(2f, square.coverScale)

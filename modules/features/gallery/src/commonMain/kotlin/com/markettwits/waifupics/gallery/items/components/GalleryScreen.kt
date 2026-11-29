@@ -87,6 +87,7 @@ fun GalleryScreen(onClickGoDetail: () -> Unit, paddingValues: PaddingValues,
     val bottomPadding = (if (selected) 180.dp else WaifuSpacing.content) + navigationInset
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 1440.dp).fillMaxWidth()
         .padding(top = paddingValues.calculateTopPadding()).clipToBounds()
         .graphicsLayer { alpha = if (loading) 1f else contentAlpha.value }) {
         val density = LocalDensity.current

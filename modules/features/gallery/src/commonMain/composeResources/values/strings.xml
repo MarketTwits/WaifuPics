@@ -56,4 +56,6 @@
     <string name="gallery_select_group">Select all for %1$s</string>
     <string name="gallery_deselect_group">Unselect all for %1$s</string>
     <string name="gallery_metadata_not_saved">Additional information was not saved for this image.</string>
+    <string name="gallery_zoom_in">Zoom in</string>
+    <string name="gallery_reset_zoom">Reset zoom</string>
 </resources>

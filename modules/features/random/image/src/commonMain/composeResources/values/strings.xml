@@ -41,4 +41,11 @@
     <string name="suggestive">Suggestive</string>
     <string name="borderline">Borderline</string>
     <string name="explicit_18">Explicit (18+)</string>
+    <string name="zoom_in">Zoom in</string>
+    <string name="zoom_out">Zoom out</string>
+    <string name="next_image">Next image</string>
+    <string name="remove_favorite">Remove from favorites</string>
+    <string name="add_favorite">Add to favorites</string>
+    <string name="share_image">Share image</string>
+    <string name="age_rating_filters">Age rating filters</string>
 </resources>
