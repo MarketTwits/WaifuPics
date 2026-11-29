@@ -1,47 +1,61 @@
 package com.markettwits.image_action.api
 
-import coil3.PlatformContext
-import coil3.SingletonImageLoader
-import coil3.annotation.ExperimentalCoilApi
-import coil3.request.ImageRequest
-import coil3.toBitmap
-import com.markettwits.image_action.metadata.ExportImageFormat
-import com.markettwits.image_action.metadata.withMetadata
+import com.markettwits.image_action.impl.OriginalImageDownloader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jetbrains.skiko.toBufferedImage
 import java.awt.FileDialog
 import java.awt.Frame
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import javax.imageio.ImageIO
+import javax.swing.JFileChooser
 
-class ImageLoaderJvm(private val platformContext: PlatformContext) : ImageLoader {
+internal class ImageLoaderJvm(private val downloader: OriginalImageDownloader) : ImageLoader {
 
-    @OptIn(ExperimentalCoilApi::class)
     override suspend fun saveToGallery(imageUrl: String, metadata: ImageExportMetadata?) {
-        val request = ImageRequest.Builder(platformContext).data(imageUrl).build()
-        val image = SingletonImageLoader.get(platformContext).execute(request).image
-            ?: error("Could not load image for export")
-        val destination = withContext(Dispatchers.Main) { saveDialog(metadata?.fileName) } ?: return
+        val original = downloader.download(imageUrl)
+        val destination = withContext(Dispatchers.Main) {
+            saveDialog(original.exportName(metadata), original.extension)
+        } ?: return
         withContext(Dispatchers.IO) {
-            val png = ByteArrayOutputStream().use { stream ->
-                check(ImageIO.write(image.toBitmap().toBufferedImage(), "png", stream)) { "Could not encode PNG" }
-                ExportImageFormat.PNG.withMetadata(stream.toByteArray(), metadata)
-            }
-            writeImage(destination, png)
+            writeImage(destination, original.exportBytes(metadata))
         }
     }
 
-    private fun writeImage(destination: File, png: ByteArray) {
+    suspend fun saveOriginals(urls: List<String>) {
+        if (urls.isEmpty()) return
+        if (urls.size == 1) {
+            saveToGallery(urls.single())
+            return
+        }
+        val destination = withContext(Dispatchers.Main) {
+            val chooser = JFileChooser().apply {
+                dialogTitle = "Save original images"
+                fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+            }
+            if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+        } ?: return
+        withContext(Dispatchers.IO) {
+            val folder = Files.createTempDirectory(destination.toPath(), "WaifuPics-").toFile()
+            try {
+                urls.forEachIndexed { index, url ->
+                    val image = downloader.download(url)
+                    File(folder, "${index + 1}-${image.fileName}").writeBytes(image.bytes)
+                }
+            } catch (failure: Exception) {
+                folder.deleteRecursively()
+                throw failure
+            }
+        }
+    }
+
+    private fun writeImage(destination: File, bytes: ByteArray) {
         val path = destination.toPath()
-        val pending = Files.createTempFile(path.parent, ".waifupics-", ".png")
+        val pending = Files.createTempFile(path.parent, ".waifupics-", ".tmp")
         try {
-            Files.write(pending, png)
+            Files.write(pending, bytes)
             try {
                 Files.move(pending, path, ATOMIC_MOVE, REPLACE_EXISTING)
             } catch (_: AtomicMoveNotSupportedException) {
@@ -52,15 +66,16 @@ class ImageLoaderJvm(private val platformContext: PlatformContext) : ImageLoader
         }
     }
 
-    private fun saveDialog(suggestedName: String?): File? {
+    private fun saveDialog(suggestedName: String, extension: String): File? {
         val frame = Frame()
         val dialog = FileDialog(frame, "Save Image", FileDialog.SAVE)
         return try {
-            dialog.file = suggestedName?.let { "$it.png" }
+            dialog.file = suggestedName
             dialog.isVisible = true
             val directory = dialog.directory ?: return null
             val name = dialog.file ?: return null
-            File(directory, if (name.endsWith(".png", ignoreCase = true)) name else "$name.png")
+            val resultName = if (name.endsWith(".$extension", ignoreCase = true)) name else "$name.$extension"
+            File(directory, resultName)
         } finally {
             dialog.dispose()
             frame.dispose()

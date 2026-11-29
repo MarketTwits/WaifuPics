@@ -1,54 +1,61 @@
 package com.markettwits.image_action.impl
 
 import com.markettwits.image_action.api.ImageExportMetadata
+import com.markettwits.image_action.api.ImageIntentAction
 import com.markettwits.image_action.api.ImageLoader
-import com.markettwits.image_action.metadata.ExportImageFormat
-import com.markettwits.image_action.metadata.withMetadata
 import kotlinx.browser.document
 import kotlinx.browser.window
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.await
-import org.khronos.webgl.ArrayBuffer
 import org.khronos.webgl.Int8Array
-import org.khronos.webgl.get
 import org.khronos.webgl.set
 import org.w3c.dom.HTMLAnchorElement
 import org.w3c.dom.url.URL
-import org.w3c.fetch.RequestInit
-import org.w3c.fetch.Response
 import org.w3c.files.Blob
 import org.w3c.files.BlobPropertyBag
+import org.w3c.files.File
+import org.w3c.files.FilePropertyBag
+import kotlin.js.JsArray
+import kotlin.js.JsBoolean
+import kotlin.js.Promise
+import kotlin.js.toBoolean
 import kotlin.js.toJsArray
 
 @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
-internal class ImageLoaderWeb : ImageLoader {
+internal class ImageLoaderWeb(private val downloader: OriginalImageDownloader) :
+    ImageLoader, ImageIntentAction.Mutable {
 
     override suspend fun saveToGallery(imageUrl: String, metadata: ImageExportMetadata?) {
-        try {
-            val response: Response = window.fetch(imageUrl, RequestInit()).await()
-            check(response.ok) { "Could not fetch image: HTTP ${response.status}" }
-            val fileName = metadata?.fileName ?: "WaifuPicsImage"
-            if (metadata == null) {
-                download(response.blob().await(), fileName)
-                return
-            }
+        val original = downloader.download(imageUrl)
+        val blob = Blob(listOf(original.exportBytes(metadata).toTypedArray()).toJsArray(),
+            BlobPropertyBag(type = original.mimeType))
+        download(blob, original.exportName(metadata))
+    }
 
-            val input = Int8Array(response.arrayBuffer().await<ArrayBuffer>())
-            val bytes = ByteArray(input.length) { input[it] }
-            val format = ExportImageFormat.detect(bytes)
-            val exported = format?.withMetadata(bytes, metadata) ?: bytes
-            val output = Int8Array(exported.size)
-            for (index in exported.indices) output[index] = exported[index]
-            val mediaType = format?.mimeType ?: response.headers.get("Content-Type")
-            val blob = Blob(listOf(output).toJsArray(), BlobPropertyBag(type = mediaType))
-            val extension = format?.extension?.let { ".$it" }.orEmpty()
-            download(blob, "$fileName$extension")
-        } catch (failure: CancellationException) {
-            throw failure
-        } catch (failure: Exception) {
-            if (metadata != null) throw failure
-            println("Error downloading image: ${failure.message}")
+    override suspend fun shareImage(imagePath: String) = shareImage(listOf(imagePath))
+
+    override suspend fun shareImage(imagePath: List<String>) {
+        if (imagePath.isEmpty()) return
+        val originals = imagePath.map { downloader.download(it) }
+        val files = originals.map { original ->
+            File(listOf(original.bytes.toTypedArray()).toJsArray(), original.fileName,
+                FilePropertyBag(type = original.mimeType))
         }
+        // Downloads also work when the browser cannot share files or the user activation expires.
+        if (shareFiles(files.toJsArray()).await<JsBoolean>().toBoolean()) return
+        if (files.size == 1) {
+            download(files.single(), files.single().name)
+        } else {
+            val archive = zipOriginals(originals).toTypedArray()
+            download(Blob(listOf(archive).toJsArray(), BlobPropertyBag(type = "application/zip")), "WaifuPics.zip")
+        }
+    }
+
+    override suspend fun launchOpenWith(imagePath: String) = saveToGallery(imagePath)
+
+    override suspend fun launchUseAs(imagePath: String) = saveToGallery(imagePath)
+
+    private fun ByteArray.toTypedArray(): Int8Array = Int8Array(size).also { array ->
+        for (index in indices) array[index] = this[index]
     }
 
     private fun download(blob: Blob, fileName: String) {
@@ -69,3 +76,18 @@ internal class ImageLoaderWeb : ImageLoader {
         }
     }
 }
+
+@OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+internal expect fun shareFiles(files: JsArray<File>): Promise<JsBoolean>
+
+internal const val SHARE_FILES_FUNCTION = """
+function (files) {
+    var data = {files: files};
+    if (typeof navigator.canShare !== 'function' || typeof navigator.share !== 'function' || !navigator.canShare(data)) {
+        return Promise.resolve(false);
+    }
+    return navigator.share(data).then(function () { return true; }, function (error) {
+        return error.name === 'AbortError';
+    });
+}
+"""

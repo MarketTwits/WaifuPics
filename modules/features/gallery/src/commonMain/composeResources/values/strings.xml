@@ -6,6 +6,8 @@
     <string name="use_as">Use as</string>
     <string name="save_to_gallery">Save to gallery</string>
     <string name="gallery_save_failed">Could not save image</string>
+    <string name="gallery_share_failed">Could not share images</string>
+    <string name="gallery_use_as_failed">Could not open image</string>
     <string name="delete">Delete</string>
     <string name="gallery_deleted">Deleted</string>
     <string name="gallery_deleted_count">Deleted: %1$s</string>

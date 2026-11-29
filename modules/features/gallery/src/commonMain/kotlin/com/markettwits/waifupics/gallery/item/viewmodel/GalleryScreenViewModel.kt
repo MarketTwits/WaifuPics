@@ -23,7 +23,7 @@ interface GalleryScreenViewModel {
 
     fun onClickSetImageAs()
 
-    val saveFailures: Flow<Unit>
+    val actionFailures: Flow<ActionFailure>
 
     fun onClickSaveToGallery()
 
@@ -38,6 +38,8 @@ interface GalleryScreenViewModel {
     fun state(): StateFlow<ImageFavoriteUiState>
 
     val labels: StateFlow<Labels>
+
+    enum class ActionFailure { Save, Share, UseAs }
 
     sealed interface Labels {
         data object GoBack : Labels
@@ -56,8 +58,8 @@ interface GalleryScreenViewModel {
         private val systemService: SystemService,
     ) : ViewModel(), GalleryScreenViewModel {
 
-        private val failedSaves = Channel<Unit>(Channel.CONFLATED)
-        override val saveFailures: Flow<Unit> = failedSaves.receiveAsFlow()
+        private val failures = Channel<ActionFailure>(Channel.CONFLATED)
+        override val actionFailures: Flow<ActionFailure> = failures.receiveAsFlow()
 
         override val labels: StateFlow<Labels> = labelsCommunication.state()
 
@@ -77,29 +79,29 @@ interface GalleryScreenViewModel {
         }
 
         override fun onClickSetImageAs() {
-            val image = currentImage().value
-            async.handleAsyncSingle {
-                imageIntentAction.launchUseAs(image.imageUrl)
-            }
+            val image = currentImage().value as? ImageFavoriteUi.Base ?: return
+            runImageAction(ActionFailure.UseAs) { imageIntentAction.launchUseAs(image.imageUrl) }
         }
 
         override fun onClickSaveToGallery() {
             val image = currentImage().value as? ImageFavoriteUi.Base ?: return
-            async.handleAsyncSingle {
-                try {
-                    repository.saveToGallery(image)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    failedSaves.trySend(Unit)
-                }
-            }
+            runImageAction(ActionFailure.Save) { repository.saveToGallery(image) }
         }
 
         override fun onClickShareImage() {
-            val image = currentImage().value
+            val image = currentImage().value as? ImageFavoriteUi.Base ?: return
+            runImageAction(ActionFailure.Share) { imageIntentAction.shareImage(image.imageUrl) }
+        }
+
+        private fun runImageAction(failure: ActionFailure, action: suspend () -> Unit) {
             async.handleAsyncSingle {
-                imageIntentAction.shareImage(image.imageUrl)
+                try {
+                    action()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failures.trySend(failure)
+                }
             }
         }
 

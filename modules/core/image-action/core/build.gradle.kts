@@ -21,15 +21,19 @@ kotlin{
 
     sourceSets.commonMain.dependencies {
         implementation(libs.koin.core)
-        implementation(libs.filekit.core)
+        implementation(libs.ktor.core)
         implementation(libs.coil.mp)
         implementation(libs.kotlinx.io.core)
     }
     sourceSets.androidMain.dependencies {
         implementation(libs.core.ktx)
-        implementation(libs.appcompat)
+        implementation(libs.ktor.client.okhttp)
+    }
+    sourceSets.iosMain.dependencies {
+        implementation(libs.ktor.client.darwin)
     }
     sourceSets.jvmMain.dependencies {
+        implementation(libs.ktor.client.okhttp)
         implementation(libs.jna)
         implementation(libs.jna.platform)
     }

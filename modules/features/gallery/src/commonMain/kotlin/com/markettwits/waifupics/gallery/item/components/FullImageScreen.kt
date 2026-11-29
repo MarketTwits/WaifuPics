@@ -44,6 +44,8 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import waifupics.modules.features.gallery.generated.resources.Res
 import waifupics.modules.features.gallery.generated.resources.gallery_save_failed
+import waifupics.modules.features.gallery.generated.resources.gallery_share_failed
+import waifupics.modules.features.gallery.generated.resources.gallery_use_as_failed
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -130,10 +132,18 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
         }
     }
     if (images.isEmpty()) return
-    val saveSnackbar = remember { SnackbarHostState() }
-    val saveFailedMessage = stringResource(Res.string.gallery_save_failed)
-    LaunchedEffect(viewModel, saveFailedMessage) {
-        viewModel.saveFailures.collect { saveSnackbar.showSnackbar(saveFailedMessage) }
+    val actionSnackbar = remember { SnackbarHostState() }
+    val saveFailed = stringResource(Res.string.gallery_save_failed)
+    val shareFailed = stringResource(Res.string.gallery_share_failed)
+    val useAsFailed = stringResource(Res.string.gallery_use_as_failed)
+    LaunchedEffect(viewModel, saveFailed, shareFailed, useAsFailed) {
+        viewModel.actionFailures.collect { failure ->
+            actionSnackbar.showSnackbar(when (failure) {
+                GalleryScreenViewModel.ActionFailure.Save -> saveFailed
+                GalleryScreenViewModel.ActionFailure.Share -> shareFailed
+                GalleryScreenViewModel.ActionFailure.UseAs -> useAsFailed
+            })
+        }
     }
     PrefetchGalleryBackdrops(images, pagerState)
     val page = pagerState.currentPage.coerceIn(images.indices)
@@ -239,6 +249,6 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
             }, actionsEnabled = previewIndex == null && !pagerState.isScrollInProgress && currentImage.id == displayed.id,
             onClickDeleteImage = viewModel::onClickDelete, onClickShareImage = viewModel::onClickShareImage,
             onHeightChanged = onBottomOverlayHeightChanged)
-        SnackbarHost(saveSnackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        SnackbarHost(actionSnackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 }

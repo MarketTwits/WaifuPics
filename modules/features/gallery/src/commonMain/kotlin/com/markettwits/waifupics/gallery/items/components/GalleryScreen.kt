@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.runtime.*
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,6 +51,11 @@ fun GalleryScreen(onClickGoDetail: () -> Unit, paddingValues: PaddingValues,
     onBottomOverlayHeightChanged: (Dp) -> Unit = {}) {
     val viewModel: GalleryViewModel = ApplicationViewModel()
     val state by viewModel.state().collectAsState()
+    val shareSnackbar = remember { SnackbarHostState() }
+    val shareFailed = stringResource(Res.string.gallery_share_failed)
+    LaunchedEffect(viewModel, shareFailed) {
+        viewModel.shareFailures.collect { shareSnackbar.showSnackbar(shareFailed) }
+    }
     val loading = state is ImageFavoriteUiState.Loading
     val contentAlpha = remember { Animatable(if (returnToImageId != null) 1f else 0f) }
     var showLoading by remember { mutableStateOf(false) }
@@ -207,6 +214,7 @@ fun GalleryScreen(onClickGoDetail: () -> Unit, paddingValues: PaddingValues,
             selectionState = selected, clearSelection = viewModel::changeSelectedState,
             shareImages = viewModel::shareImages, deleteImages = viewModel::delete,
             onHeightChanged = onBottomOverlayHeightChanged)
+        SnackbarHost(shareSnackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding))
     }
 }
 

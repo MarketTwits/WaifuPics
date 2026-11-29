@@ -1,13 +1,15 @@
 package com.markettwits.image_action.api
 
-import com.markettwits.image_action.impl.ImageIntentActionWASMJS
 import com.markettwits.image_action.impl.ImageLoaderWeb
+import com.markettwits.image_action.impl.OriginalImageDownloader
+import io.ktor.client.HttpClient
 import org.koin.core.module.Module
+import org.koin.dsl.binds
 import org.koin.dsl.module
 
 actual val imageActionModule: Module = module {
-    single<ImageIntentAction.Mutable> { ImageIntentActionWASMJS(get()) }
-    single<ImageIntentAction.Action> { ImageIntentActionWASMJS(get()) }
-    single<ImageIntentAction.ShareImage> { ImageIntentActionWASMJS(get()) }
-    single<ImageLoader> { ImageLoaderWeb() }
+    single {
+        ImageLoaderWeb(OriginalImageDownloader(HttpClient()))
+    } binds arrayOf(ImageLoader::class, ImageIntentAction.Mutable::class,
+        ImageIntentAction.Action::class, ImageIntentAction.ShareImage::class)
 }

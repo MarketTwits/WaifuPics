@@ -121,12 +121,16 @@ private fun Buffer.writePngChunk(type: String, data: ByteArray) {
     val payload = type.encodeToByteArray() + data
     writeInt(data.size)
     write(payload)
+    writeInt(payload.crc32())
+}
+
+internal fun ByteArray.crc32(): Int {
     var crc = -1
-    for (byte in payload) {
+    for (byte in this) {
         crc = crc xor (byte.toInt() and 0xFF)
         repeat(8) { crc = (crc ushr 1) xor (0xEDB88320.toInt() and -(crc and 1)) }
     }
-    writeInt(crc.inv())
+    return crc.inv()
 }
 
 private fun webpWithMetadata(bytes: ByteArray, xmp: ByteArray, exif: ByteArray?): ByteArray {

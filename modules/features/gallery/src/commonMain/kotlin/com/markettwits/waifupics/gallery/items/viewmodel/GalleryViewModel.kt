@@ -21,6 +21,9 @@ import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUiState
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 
 interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
 
@@ -46,6 +49,8 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
 
     fun setLayout(layout: GalleryLayout)
 
+    val shareFailures: Flow<Unit>
+
     fun shareImages()
 
     fun delete()
@@ -63,6 +68,9 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
         private val settings: WaifuPicsAppSettings,
         private val deletion: GalleryDeletion
     ) : ViewModel(), StateCommunication.State<ImageFavoriteUiState>, GalleryViewModel {
+
+        private val failedShares = Channel<Unit>(Channel.CONFLATED)
+        override val shareFailures: Flow<Unit> = failedShares.receiveAsFlow()
 
         private val layoutState = MutableStateFlow(GalleryLayout())
 
@@ -133,7 +141,13 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
         override fun shareImages() {
             val imageUrl = selectedImageCommunication.fetch().map { it.imageUrl }
             async.handleAsyncSingle {
-                imageIntentAction.shareImage(imageUrl)
+                try {
+                    imageIntentAction.shareImage(imageUrl)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failedShares.trySend(Unit)
+                }
             }
         }
 
