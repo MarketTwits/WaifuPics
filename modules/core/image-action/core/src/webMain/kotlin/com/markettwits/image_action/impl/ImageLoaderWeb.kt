@@ -33,21 +33,19 @@ internal class ImageLoaderWeb(private val downloader: OriginalImageDownloader) :
         download(blob, original.exportName(metadata))
     }
 
-    override suspend fun shareImage(imagePath: String) = shareOriginals(listOf(imagePath), asFiles = false)
-
-    override suspend fun shareFiles(imagePaths: List<String>) = shareOriginals(imagePaths, asFiles = true)
+    override suspend fun shareImage(imagePath: String) = shareImages(listOf(imagePath))
 
     override suspend fun shareImageLink(imageUrl: String): ImageIntentAction.LinkShareResult =
         if (copyOrShareLinkWithBrowser(imageUrl.toJsString()).await<JsBoolean>().toBoolean())
             ImageIntentAction.LinkShareResult.Copied
         else ImageIntentAction.LinkShareResult.Shared
 
-    private suspend fun shareOriginals(imagePaths: List<String>, asFiles: Boolean) {
+    override suspend fun shareImages(imagePaths: List<String>) {
         if (imagePaths.isEmpty()) return
         val originals = imagePaths.map { downloader.download(it) }
         val files = originals.map { original ->
             File(listOf(original.bytes.toTypedArray()).toJsArray(), original.fileName,
-                FilePropertyBag(type = if (asFiles) "application/octet-stream" else original.mimeType))
+                FilePropertyBag(type = original.mimeType))
         }
         // Downloads also work when the browser cannot share files or the user activation expires.
         if (shareFilesWithBrowser(files.toJsArray()).await<JsBoolean>().toBoolean()) return

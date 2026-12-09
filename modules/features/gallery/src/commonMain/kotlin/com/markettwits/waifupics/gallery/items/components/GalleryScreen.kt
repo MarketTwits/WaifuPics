@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -79,6 +80,7 @@ fun GalleryScreen(onClickGoDetail: () -> Unit, paddingValues: PaddingValues,
     val layout by viewModel.layout().collectAsState()
     var showLayout by rememberSaveable { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
+    BackHandler(enabled = selected && !showShare && !showLayout && !isPreparingShare, onBack = viewModel::clearSelection)
     var pendingAnchor by remember { mutableStateOf<Int?>(null) }
     val selectedIds = selectedMedia.map { it.id }.toSet()
     val haptic = LocalHapticFeedback.current
@@ -218,7 +220,7 @@ fun GalleryScreen(onClickGoDetail: () -> Unit, paddingValues: PaddingValues,
             }
         }, onDismiss = { showLayout = false })
         SelectionSheet(modifier = Modifier.align(Alignment.BottomCenter), selectedMedia = selectedMedia,
-            selectionState = selected, clearSelection = viewModel::changeSelectedState,
+            selectionState = selected, clearSelection = viewModel::clearSelection,
             shareImages = {
                 if (selectedMedia.size == 1) showShare = true
                 else viewModel.shareImages()

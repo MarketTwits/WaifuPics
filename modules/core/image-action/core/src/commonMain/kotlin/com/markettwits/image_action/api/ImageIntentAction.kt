@@ -10,8 +10,8 @@ interface ImageIntentAction {
         /** Shares one original as image media. */
         suspend fun shareImage(imagePath: String)
 
-        /** Shares multiple originals as file attachments. */
-        suspend fun shareFiles(imagePaths: List<String>)
+        /** Shares the selected originals as image media in one operation. */
+        suspend fun shareImages(imagePaths: List<String>)
 
         /** Shares the original image URL or copies it when system sharing is unavailable. */
         suspend fun shareImageLink(imageUrl: String): LinkShareResult

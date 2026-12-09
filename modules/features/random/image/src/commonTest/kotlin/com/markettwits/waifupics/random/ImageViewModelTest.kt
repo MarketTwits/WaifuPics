@@ -490,7 +490,7 @@ class ImageViewModelTest {
             urls.add(imagePath)
             beforeImageShare()
         }
-        override suspend fun shareFiles(imagePaths: List<String>) {
+        override suspend fun shareImages(imagePaths: List<String>) {
             error("The feed only shares one image at a time")
         }
         override suspend fun shareImageLink(imageUrl: String): ImageIntentAction.LinkShareResult {

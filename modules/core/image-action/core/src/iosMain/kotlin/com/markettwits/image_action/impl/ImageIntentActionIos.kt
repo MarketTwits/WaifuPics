@@ -23,21 +23,26 @@ import platform.UniformTypeIdentifiers.UTTypeImage
 
 internal class ImageIntentActionIos(private val downloader: OriginalImageDownloader) : ImageIntentAction.Mutable {
 
-    override suspend fun shareImage(imagePath: String) = withContext(Dispatchers.IO) {
-        val original = downloader.download(imagePath)
-        val bytes = original.bytes.asNSData()
-        val imageType = UTType.typeWithMIMEType(original.mimeType, conformingToType = UTTypeImage) ?: UTTypeImage
-        val item = NSItemProvider().apply {
-            suggestedName = original.fileName
-            registerDataRepresentationForTypeIdentifier(
-                imageType.identifier, NSItemProviderRepresentationVisibilityAll
-            ) { completion ->
-                completion?.invoke(bytes, null)
-                null
+    override suspend fun shareImage(imagePath: String) = shareImages(listOf(imagePath))
+
+    override suspend fun shareImages(imagePaths: List<String>) = withContext(Dispatchers.IO) {
+        if (imagePaths.isEmpty()) return@withContext
+        val items = imagePaths.map { path ->
+            val original = downloader.download(path)
+            val bytes = original.bytes.asNSData()
+            val imageType = UTType.typeWithMIMEType(original.mimeType, conformingToType = UTTypeImage) ?: UTTypeImage
+            NSItemProvider().apply {
+                suggestedName = original.fileName
+                registerDataRepresentationForTypeIdentifier(
+                    imageType.identifier, NSItemProviderRepresentationVisibilityAll
+                ) { completion ->
+                    completion?.invoke(bytes, null)
+                    null
+                }
             }
         }
         withContext(Dispatchers.Main) {
-            presentShare(UIActivityViewController(activityItems = listOf(item), applicationActivities = null))
+            presentShare(UIActivityViewController(activityItems = items, applicationActivities = null))
         }
     }
 
@@ -47,22 +52,17 @@ internal class ImageIntentActionIos(private val downloader: OriginalImageDownloa
         ImageIntentAction.LinkShareResult.Shared
     }
 
-    override suspend fun shareFiles(imagePaths: List<String>) = withContext(Dispatchers.IO) {
-        if (imagePaths.isEmpty()) return@withContext
+    private suspend fun shareOriginalFile(imagePath: String) = withContext(Dispatchers.IO) {
         val directory = NSTemporaryDirectory().trimEnd('/') + "/WaifuPics-" + NSUUID().UUIDString
         val files = NSFileManager.defaultManager
         var presented = false
         try {
-            val urls = imagePaths.mapIndexed { index, path ->
-                val original = downloader.download(path)
-                val parent = "$directory/$index"
-                check(files.createDirectoryAtPath(parent, withIntermediateDirectories = true, attributes = null, error = null))
-                val file = "$parent/${original.fileName}"
-                check(original.bytes.asNSData().writeToFile(file, atomically = true)) { "Could not prepare file for sharing" }
-                NSURL.fileURLWithPath(file)
-            }
+            val original = downloader.download(imagePath)
+            check(files.createDirectoryAtPath(directory, withIntermediateDirectories = true, attributes = null, error = null))
+            val file = "$directory/${original.fileName}"
+            check(original.bytes.asNSData().writeToFile(file, atomically = true)) { "Could not prepare file for sharing" }
             withContext(Dispatchers.Main) {
-                val share = UIActivityViewController(urls, null)
+                val share = UIActivityViewController(listOf(NSURL.fileURLWithPath(file)), null)
                 share.completionWithItemsHandler = { _, _, _, _ ->
                     files.removeItemAtPath(directory, error = null)
                 }
@@ -90,7 +90,7 @@ internal class ImageIntentActionIos(private val downloader: OriginalImageDownloa
         controller.presentViewController(share, animated = true, completion = null)
     }
 
-    override suspend fun launchOpenWith(imagePath: String) = shareFiles(listOf(imagePath))
+    override suspend fun launchOpenWith(imagePath: String) = shareOriginalFile(imagePath)
 
-    override suspend fun launchUseAs(imagePath: String) = shareFiles(listOf(imagePath))
+    override suspend fun launchUseAs(imagePath: String) = shareOriginalFile(imagePath)
 }

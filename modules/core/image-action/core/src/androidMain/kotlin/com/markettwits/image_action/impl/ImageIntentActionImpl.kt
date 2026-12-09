@@ -17,13 +17,11 @@ internal class ImageIntentActionImpl(
     private val downloader: OriginalImageDownloader
 ) : ImageIntentAction.Mutable {
 
-    override suspend fun shareImage(imagePath: String) = withSharedFiles(listOf(imagePath)) { files ->
-        val (uri, mimeType) = files.single()
-        share(listOf(uri), mimeType)
-    }
+    override suspend fun shareImage(imagePath: String) = shareImages(listOf(imagePath))
 
-    override suspend fun shareFiles(imagePaths: List<String>) = withSharedFiles(imagePaths, asFiles = true) { files ->
-        share(files.map { (uri, _) -> uri }, AttachmentMimeType)
+    override suspend fun shareImages(imagePaths: List<String>) = withSharedFiles(imagePaths) { images ->
+        val mimeType = images.map { it.second }.distinct().singleOrNull() ?: "image/*"
+        share(images.map { it.first }, mimeType)
     }
 
     override suspend fun shareImageLink(imageUrl: String) = withContext(Dispatchers.Main) {
@@ -71,11 +69,10 @@ internal class ImageIntentActionImpl(
 
     private suspend fun withSharedFiles(
         urls: List<String>,
-        asFiles: Boolean = false,
         open: (List<Pair<Uri, String>>) -> Unit
     ) = withContext(Dispatchers.IO) {
         if (urls.isEmpty()) return@withContext
-        val cache = File(context.cacheDir, if (asFiles) "shared-files" else "shared-images")
+        val cache = File(context.cacheDir, "shared-images")
         // Content URIs may be opened after the chooser returns.
         val cutoff = System.currentTimeMillis() - 2.days.inWholeMilliseconds
         cache.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }

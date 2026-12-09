@@ -2,7 +2,7 @@ package com.markettwits.image_action.api
 
 class EmptyIntentAction : ImageIntentAction.Mutable {
 
-    override suspend fun shareFiles(imagePaths: List<String>) = Unit
+    override suspend fun shareImages(imagePaths: List<String>) = Unit
 
     override suspend fun shareImage(imagePath: String) = Unit
 

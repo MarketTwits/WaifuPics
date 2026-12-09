@@ -19,7 +19,7 @@ internal class ImageIntentActionJvm(
     private val exporter: ImageLoaderJvm
 ) : ImageIntentAction.Mutable {
 
-    override suspend fun shareFiles(imagePaths: List<String>) = exporter.saveOriginals(imagePaths)
+    override suspend fun shareImages(imagePaths: List<String>) = exporter.saveOriginals(imagePaths)
 
     override suspend fun shareImage(imagePath: String) = exporter.saveToGallery(imagePath)
 

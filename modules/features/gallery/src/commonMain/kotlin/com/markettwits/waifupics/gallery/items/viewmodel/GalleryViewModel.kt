@@ -66,7 +66,7 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
 
     fun delete()
 
-    fun changeSelectedState()
+    fun clearSelection()
 
     class Base(
         private val galleryCommunication: GalleryCommunication,
@@ -159,7 +159,7 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
             if (urls.isEmpty() || !preparingShare.compareAndSet(expect = false, update = true)) return
             shareJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
-                    if (urls.size > 1) imageIntentAction.shareFiles(urls)
+                    if (urls.size > 1) imageIntentAction.shareImages(urls)
                     else imageIntentAction.shareImage(urls.single())
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -197,10 +197,9 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
             }
         }
 
-        override fun changeSelectedState() {
-            val currentState = selectedModeCommunication.state().value
-            if (currentState) selectedImageCommunication.clear()
-            selectedModeCommunication.map(!currentState)
+        override fun clearSelection() {
+            selectedImageCommunication.clear()
+            selectedModeCommunication.map(false)
         }
 
         override fun state() = galleryCommunication.state()
