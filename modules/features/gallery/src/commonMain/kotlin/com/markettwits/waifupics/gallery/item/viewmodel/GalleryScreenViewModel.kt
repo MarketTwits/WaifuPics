@@ -1,6 +1,7 @@
 package com.markettwits.waifupics.gallery.item.viewmodel
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.markettwits.async.AsyncViewModel
 import com.markettwits.image_action.api.ImageIntentAction
 import com.markettwits.waifupics.gallery.common.GalleryRepository
@@ -12,10 +13,15 @@ import com.markettwits.waifupics.gallery.items.components.copy.SystemService
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUiState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 
 interface GalleryScreenViewModel {
 
@@ -23,11 +29,19 @@ interface GalleryScreenViewModel {
 
     fun onClickSetImageAs()
 
-    val actionFailures: Flow<ActionFailure>
+    val actionFailures: Flow<ImageAction>
+
+    val imageLinksCopied: Flow<Unit>
+
+    val actionInProgress: StateFlow<ImageAction?>
 
     fun onClickSaveToGallery()
 
     fun onClickShareImage()
+
+    fun cancelImagePreparation()
+
+    fun onClickShareLink()
 
     fun onClickCopy(text: String)
 
@@ -39,7 +53,7 @@ interface GalleryScreenViewModel {
 
     val labels: StateFlow<Labels>
 
-    enum class ActionFailure { Save, Share, UseAs }
+    enum class ImageAction { Save, Share, UseAs }
 
     sealed interface Labels {
         data object GoBack : Labels
@@ -58,8 +72,13 @@ interface GalleryScreenViewModel {
         private val systemService: SystemService,
     ) : ViewModel(), GalleryScreenViewModel {
 
-        private val failures = Channel<ActionFailure>(Channel.CONFLATED)
-        override val actionFailures: Flow<ActionFailure> = failures.receiveAsFlow()
+        private val failures = Channel<ImageAction>(Channel.CONFLATED)
+        override val actionFailures: Flow<ImageAction> = failures.receiveAsFlow()
+        private val copiedLinks = Channel<Unit>(Channel.CONFLATED)
+        override val imageLinksCopied = copiedLinks.receiveAsFlow()
+        private val pendingAction = MutableStateFlow<ImageAction?>(null)
+        override val actionInProgress = pendingAction.asStateFlow()
+        private var actionJob: Job? = null
 
         override val labels: StateFlow<Labels> = labelsCommunication.state()
 
@@ -80,29 +99,51 @@ interface GalleryScreenViewModel {
 
         override fun onClickSetImageAs() {
             val image = currentImage().value as? ImageFavoriteUi.Base ?: return
-            runImageAction(ActionFailure.UseAs) { imageIntentAction.launchUseAs(image.imageUrl) }
+            runImageAction(ImageAction.UseAs) { imageIntentAction.launchUseAs(image.imageUrl) }
         }
 
         override fun onClickSaveToGallery() {
             val image = currentImage().value as? ImageFavoriteUi.Base ?: return
-            runImageAction(ActionFailure.Save) { repository.saveToGallery(image) }
+            runImageAction(ImageAction.Save) { repository.saveToGallery(image) }
         }
 
         override fun onClickShareImage() {
             val image = currentImage().value as? ImageFavoriteUi.Base ?: return
-            runImageAction(ActionFailure.Share) { imageIntentAction.shareImage(image.imageUrl) }
+            runImageAction(ImageAction.Share) { imageIntentAction.shareImage(image.imageUrl) }
         }
 
-        private fun runImageAction(failure: ActionFailure, action: suspend () -> Unit) {
-            async.handleAsyncSingle {
+        override fun onClickShareLink() {
+            val image = currentImage().value as? ImageFavoriteUi.Base ?: return
+            viewModelScope.launch {
                 try {
-                    action()
+                    if (imageIntentAction.shareImageLink(image.imageUrl) == ImageIntentAction.LinkShareResult.Copied) {
+                        copiedLinks.trySend(Unit)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    failures.trySend(failure)
+                    failures.trySend(ImageAction.Share)
                 }
             }
+        }
+
+        private fun runImageAction(kind: ImageAction, action: suspend () -> Unit) {
+            if (!pendingAction.compareAndSet(expect = null, update = kind)) return
+            actionJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    async.handleAsyncInternal(action) {}
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failures.trySend(kind)
+                } finally {
+                    pendingAction.value = null
+                }
+            }
+        }
+
+        override fun cancelImagePreparation() {
+            actionJob?.cancel()
         }
 
         override fun setCurrentItem(index: Int) {

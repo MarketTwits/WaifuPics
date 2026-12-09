@@ -3,6 +3,11 @@ name: Release WaifuPics
 on:
   workflow_dispatch:
     inputs:
+      android_only:
+        description: Build a signed Android APK as a workflow artifact.
+        required: false
+        default: false
+        type: boolean
       release_summary:
         description: Optional complete Markdown release notes. Replaces GitHub-generated notes when provided.
         required: false
@@ -105,6 +110,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    if: ${{ !inputs.android_only }}
     name: Build macOS release package (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     needs: version
@@ -166,6 +172,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    if: ${{ !inputs.android_only }}
     name: Build Windows release installer
     runs-on: windows-latest
     needs: version
@@ -221,6 +228,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: ${{ !inputs.android_only }}
     name: Publish GitHub Release
     runs-on: ubuntu-latest
     needs:

@@ -20,7 +20,10 @@ import com.markettwits.waifupics.gallery.items.components.communication.Selected
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUiState
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -51,7 +54,15 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
 
     val shareFailures: Flow<Unit>
 
+    val imageLinksCopied: Flow<Unit>
+
+    val isPreparingShare: StateFlow<Boolean>
+
     fun shareImages()
+
+    fun cancelSharePreparation()
+
+    fun shareImageLink()
 
     fun delete()
 
@@ -71,6 +82,11 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
 
         private val failedShares = Channel<Unit>(Channel.CONFLATED)
         override val shareFailures: Flow<Unit> = failedShares.receiveAsFlow()
+        private val copiedLinks = Channel<Unit>(Channel.CONFLATED)
+        override val imageLinksCopied = copiedLinks.receiveAsFlow()
+        private val preparingShare = MutableStateFlow(false)
+        override val isPreparingShare = preparingShare.asStateFlow()
+        private var shareJob: Job? = null
 
         private val layoutState = MutableStateFlow(GalleryLayout())
 
@@ -139,10 +155,33 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
         }
 
         override fun shareImages() {
-            val imageUrl = selectedImageCommunication.fetch().map { it.imageUrl }
-            async.handleAsyncSingle {
+            val urls = selectedImageCommunication.fetch().map { it.imageUrl }
+            if (urls.isEmpty() || !preparingShare.compareAndSet(expect = false, update = true)) return
+            shareJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
-                    imageIntentAction.shareImage(imageUrl)
+                    if (urls.size > 1) imageIntentAction.shareFiles(urls)
+                    else imageIntentAction.shareImage(urls.single())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failedShares.trySend(Unit)
+                } finally {
+                    preparingShare.value = false
+                }
+            }
+        }
+
+        override fun cancelSharePreparation() {
+            shareJob?.cancel()
+        }
+
+        override fun shareImageLink() {
+            val url = selectedImageCommunication.fetch().singleOrNull()?.imageUrl ?: return
+            viewModelScope.launch {
+                try {
+                    if (imageIntentAction.shareImageLink(url) == ImageIntentAction.LinkShareResult.Copied) {
+                        copiedLinks.trySend(Unit)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {

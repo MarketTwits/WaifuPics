@@ -23,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.draw.clip
 import com.markettwits.core_ui.components.design.WaifuOverlayButton
+import com.markettwits.core_ui.components.design.WaifuImageLinkFeedback
+import com.markettwits.core_ui.components.design.WaifuImagePreparationDialog
+import com.markettwits.core_ui.components.design.WaifuImageShareSheet
 import com.markettwits.core_ui.components.image.LocalArtworkUpscaling
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.Brush
@@ -70,10 +73,13 @@ fun RandomImageScreen(
     val loadingError by randomImageViewModel.loadingError().collectAsState()
     val imageState by randomImageViewModel.loadedImageState().collectAsState()
     val favorites by randomImageViewModel.favorites().collectAsState()
+    val isPreparingShare by randomImageViewModel.isPreparingShare.collectAsState()
     var fullscreen by remember { mutableStateOf<FullscreenData?>(null) }
     var information by remember { mutableStateOf<ImageDetails?>(null) }
+    var showShare by remember { mutableStateOf(false) }
     val fullscreenTransition = updateTransition(fullscreen?.isVisible == true, label = "Home image viewer")
     val snackbar = remember { SnackbarHostState() }
+    WaifuImageLinkFeedback(randomImageViewModel.imageLinksCopied, snackbar)
     val pagerState = rememberPagerState(initialPage = currentIndex, pageCount = { max(images.size, 1) })
     val hasImages = images.isNotEmpty()
     val retryLabel = stringResource(Res.string.retry_loading)
@@ -126,6 +132,7 @@ fun RandomImageScreen(
         it.id == activeImage?.id && it.networkUrl == activeImage?.imageUrl
     }
     val openInfo: () -> Unit = { activeImage?.let { information = ImageDetails(it, loadedImage) } }
+    val openShare: () -> Unit = { if (loadedImage != null && actionsReady) showShare = true }
     val loadingNext = isFetching && (images.isEmpty() || currentIndex == images.lastIndex)
     val isFavorite = activeImage?.id in favorites
     val matte = !LocalArtworkUpscaling.current || showSupportingPane
@@ -213,7 +220,7 @@ fun RandomImageScreen(
                         isLoadingNext = loadingNext,
                         onInfo = openInfo,
                         onFavorite = randomImageViewModel::onClickAddToFavorite,
-                        onShare = randomImageViewModel::onClickShareImage,
+                        onShare = openShare,
                         onNext = randomImageViewModel::fetchRandomImage,
                         onFilter = filterViewModel::toggle,
                         modifier = Modifier.width(272.dp).fillMaxHeight()
@@ -270,7 +277,7 @@ fun RandomImageScreen(
                                         imageId = activeImage?.id,
                                         onClickAddToFavorite = randomImageViewModel::onClickAddToFavorite,
                                         onClickFetchRandomImage = randomImageViewModel::fetchRandomImage,
-                                        onClickShareImage = randomImageViewModel::onClickShareImage,
+                                        onClickShareImage = openShare,
                                         onClickFilter = filterViewModel::toggle
                                     )
                                     if (compactControls && activeImage != null) {
@@ -283,8 +290,6 @@ fun RandomImageScreen(
                             }
                         }
                     }
-                    SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter)
-                        .widthIn(max = 560.dp).padding(top = if (showSupportingPane) 16.dp else 68.dp))
                     AgeRatingFilter(viewModel = filterViewModel)
                     information?.let { details ->
                         ImageInformationSheet(details.image, (imageState as? ImageState.Success)?.takeIf {
@@ -307,9 +312,18 @@ fun RandomImageScreen(
                     imageTransition = HomeImageTransition(this@SharedTransitionLayout, this, data.key),
                     transitionRunning = isTransitionActive || fullscreenTransition.isRunning,
                     isVisible = data.isVisible,
+                    onShare = openShare,
                     onDismiss = { fullscreen = data.copy(isVisible = false) }
                 )
             }
+            SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter)
+                .widthIn(max = 560.dp).padding(top = if (showSupportingPane && fullscreen == null) 16.dp else 68.dp))
+            if (showShare) WaifuImageShareSheet(
+                onDismiss = { showShare = false },
+                onShareImage = randomImageViewModel::onClickShareImage,
+                onShareLink = randomImageViewModel::onClickShareLink
+            )
+            if (isPreparingShare) WaifuImagePreparationDialog(onCancel = randomImageViewModel::cancelSharePreparation)
         }
     }
 }

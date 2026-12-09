@@ -11,10 +11,14 @@ import com.markettwits.waifupics.random.components.image_state.ImageState
 import com.markettwits.waifupics.random.data.RandomImageRepository
 import com.markettwits.waifupics.random.model.RandomImageState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 interface ImageViewModel : StateCommunication.State<RandomImageState> {
@@ -28,7 +32,11 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
     fun retryLoading()
     fun onNavigationCompleted(request: PagerNavigation, settledPage: Int = request.page)
     fun onPageChanged(index: Int)
+    val isPreparingShare: StateFlow<Boolean>
+    val imageLinksCopied: Flow<Unit>
     fun onClickShareImage()
+    fun cancelSharePreparation()
+    fun onClickShareLink()
     fun onClickAddToFavorite()
     fun onDoubleTapFavorite(imageId: Int): Boolean
     fun fetchRandomImage()
@@ -49,6 +57,11 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
         private val requestedPage = MutableStateFlow<PagerNavigation?>(null)
         private val isFetching = MutableStateFlow(false)
         private val loadingError = MutableStateFlow<String?>(null)
+        private val preparingShare = MutableStateFlow(false)
+        override val isPreparingShare = preparingShare.asStateFlow()
+        private var shareJob: Job? = null
+        private val copiedLinks = Channel<Unit>(Channel.CONFLATED)
+        override val imageLinksCopied = copiedLinks.receiveAsFlow()
         private var navigationSequence = 0L
         private var batchJob: Job? = null
         private var generation = 0
@@ -118,9 +131,31 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
 
         override fun onClickShareImage() {
             val image = currentLoadedImage() ?: return
-            viewModelScope.launch {
+            if (!preparingShare.compareAndSet(expect = false, update = true)) return
+            shareJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     shareImageAction.shareImage(image.networkUrl)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showError(e)
+                } finally {
+                    preparingShare.value = false
+                }
+            }
+        }
+
+        override fun cancelSharePreparation() {
+            shareJob?.cancel()
+        }
+
+        override fun onClickShareLink() {
+            val image = currentLoadedImage() ?: return
+            viewModelScope.launch {
+                try {
+                    if (shareImageAction.shareImageLink(image.networkUrl) == ImageIntentAction.LinkShareResult.Copied) {
+                        copiedLinks.trySend(Unit)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

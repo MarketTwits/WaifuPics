@@ -31,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.markettwits.core_ui.provider.ApplicationViewModel
 import com.markettwits.core_ui.components.design.WaifuLoadingIndicator
+import com.markettwits.core_ui.components.design.WaifuImageLinkFeedback
+import com.markettwits.core_ui.components.design.WaifuImagePreparationDialog
+import com.markettwits.core_ui.components.design.WaifuImageShareSheet
 import com.markettwits.theme.components.WaifuSpacing
 import com.markettwits.waifupics.gallery.items.components.empty_item.EmptyGalleryItem
 import com.markettwits.waifupics.gallery.items.components.animations.GalleryImageTransition
@@ -52,6 +55,7 @@ fun GalleryScreen(onClickGoDetail: () -> Unit, paddingValues: PaddingValues,
     val viewModel: GalleryViewModel = ApplicationViewModel()
     val state by viewModel.state().collectAsState()
     val shareSnackbar = remember { SnackbarHostState() }
+    WaifuImageLinkFeedback(viewModel.imageLinksCopied, shareSnackbar)
     val shareFailed = stringResource(Res.string.gallery_share_failed)
     LaunchedEffect(viewModel, shareFailed) {
         viewModel.shareFailures.collect { shareSnackbar.showSnackbar(shareFailed) }
@@ -71,8 +75,10 @@ fun GalleryScreen(onClickGoDetail: () -> Unit, paddingValues: PaddingValues,
     }
     val selected by viewModel.selectedState().collectAsState()
     val selectedMedia = viewModel.selectedPhotoState()
+    val isPreparingShare by viewModel.isPreparingShare.collectAsState()
     val layout by viewModel.layout().collectAsState()
     var showLayout by rememberSaveable { mutableStateOf(false) }
+    var showShare by remember { mutableStateOf(false) }
     var pendingAnchor by remember { mutableStateOf<Int?>(null) }
     val selectedIds = selectedMedia.map { it.id }.toSet()
     val haptic = LocalHapticFeedback.current
@@ -213,9 +219,18 @@ fun GalleryScreen(onClickGoDetail: () -> Unit, paddingValues: PaddingValues,
         }, onDismiss = { showLayout = false })
         SelectionSheet(modifier = Modifier.align(Alignment.BottomCenter), selectedMedia = selectedMedia,
             selectionState = selected, clearSelection = viewModel::changeSelectedState,
-            shareImages = viewModel::shareImages, deleteImages = viewModel::delete,
+            shareImages = {
+                if (selectedMedia.size == 1) showShare = true
+                else viewModel.shareImages()
+            }, deleteImages = viewModel::delete,
             onHeightChanged = onBottomOverlayHeightChanged)
         SnackbarHost(shareSnackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding))
+        if (showShare) WaifuImageShareSheet(
+            onDismiss = { showShare = false },
+            onShareImage = viewModel::shareImages,
+            onShareLink = viewModel::shareImageLink
+        )
+        if (isPreparingShare) WaifuImagePreparationDialog(onCancel = viewModel::cancelSharePreparation)
     }
 }
 

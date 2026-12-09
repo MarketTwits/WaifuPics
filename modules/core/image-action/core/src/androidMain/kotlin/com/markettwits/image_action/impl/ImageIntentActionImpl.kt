@@ -1,9 +1,9 @@
 package com.markettwits.image_action.impl
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.app.ShareCompat
 import androidx.core.content.FileProvider
 import com.markettwits.image_action.api.ImageIntentAction
 import kotlinx.coroutines.Dispatchers
@@ -17,13 +17,43 @@ internal class ImageIntentActionImpl(
     private val downloader: OriginalImageDownloader
 ) : ImageIntentAction.Mutable {
 
-    override suspend fun shareImage(imagePath: String) = shareImage(listOf(imagePath))
+    override suspend fun shareImage(imagePath: String) = withSharedFiles(listOf(imagePath)) { files ->
+        val (uri, mimeType) = files.single()
+        share(listOf(uri), mimeType)
+    }
 
-    override suspend fun shareImage(imagePath: List<String>) = withSharedFiles(imagePath) { files ->
-        val mimeType = files.map { it.second }.distinct().singleOrNull() ?: "image/*"
-        val share = ShareCompat.IntentBuilder(context).setType(mimeType)
-        files.forEach { (uri, _) -> share.addStream(uri) }
-        context.startActivity(share.createChooserIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    override suspend fun shareFiles(imagePaths: List<String>) = withSharedFiles(imagePaths, asFiles = true) { files ->
+        share(files.map { (uri, _) -> uri }, AttachmentMimeType)
+    }
+
+    override suspend fun shareImageLink(imageUrl: String) = withContext(Dispatchers.Main) {
+        val intent = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, imageUrl)
+        launchChooser(intent)
+        ImageIntentAction.LinkShareResult.Shared
+    }
+
+    private fun share(uris: List<Uri>, mimeType: String) {
+        val intent = Intent().apply {
+            type = mimeType
+            clipData = ClipData(null, arrayOf(mimeType), ClipData.Item(uris.first())).apply {
+                uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+            }
+            if (uris.size == 1) {
+                action = Intent.ACTION_SEND
+                putExtra(Intent.EXTRA_STREAM, uris.single())
+            } else {
+                action = Intent.ACTION_SEND_MULTIPLE
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        launchChooser(intent)
+    }
+
+    private fun launchChooser(intent: Intent) {
+        context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     override suspend fun launchOpenWith(imagePath: String) = openImage(imagePath, Intent.ACTION_VIEW, "Open with")
@@ -41,10 +71,11 @@ internal class ImageIntentActionImpl(
 
     private suspend fun withSharedFiles(
         urls: List<String>,
+        asFiles: Boolean = false,
         open: (List<Pair<Uri, String>>) -> Unit
     ) = withContext(Dispatchers.IO) {
         if (urls.isEmpty()) return@withContext
-        val cache = File(context.cacheDir, "shared-images")
+        val cache = File(context.cacheDir, if (asFiles) "shared-files" else "shared-images")
         // Content URIs may be opened after the chooser returns.
         val cutoff = System.currentTimeMillis() - 2.days.inWholeMilliseconds
         cache.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }

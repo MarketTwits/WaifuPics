@@ -27,17 +27,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.markettwits.theme.components.BlackScrim
-import com.markettwits.waifupics.gallery.item.components.info.InfoImageBottomSheet
 import org.jetbrains.compose.resources.stringResource
 import waifupics.modules.features.gallery.generated.resources.*
 
@@ -52,11 +47,9 @@ internal fun BoxScope.TopBarScreenImage(
     matte: Boolean = false,
     isZoomed: Boolean = false,
     onToggleZoom: (() -> Unit)? = null,
-    onClickGoBack : () -> Unit
+    onClickGoBack : () -> Unit,
+    onClickInformation: () -> Unit
 ) {
-    var infoImage by remember {
-        mutableStateOf(false)
-    }
     val foreground = if (matte) MaterialTheme.colorScheme.onSurface else Color.White
     val bar = if (matte) Modifier.background(MaterialTheme.colorScheme.surface)
         else Modifier.background(Brush.verticalGradient(listOf(BlackScrim, Color.Transparent)))
@@ -88,14 +81,9 @@ internal fun BoxScope.TopBarScreenImage(
                     stringResource(if (isZoomed) Res.string.gallery_reset_zoom else Res.string.gallery_zoom_in),
                     Modifier.size(22.dp), tint = foreground)
             }
-            IconButton(onClick = { infoImage = !infoImage }, enabled = informationEnabled) {
+            IconButton(onClick = onClickInformation, enabled = informationEnabled) {
                 Icon(Icons.Default.MoreVert, stringResource(Res.string.image_information), Modifier.size(22.dp),
                     tint = foreground.copy(alpha = if (informationEnabled) 1f else 0.4f))
-            }
-            if (infoImage) {
-                InfoImageBottomSheet {
-                    infoImage = false
-                }
             }
         }
     }

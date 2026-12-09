@@ -9,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.skiko.toBufferedImage
 import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.nio.file.Files
 import javax.imageio.ImageIO
 
@@ -17,9 +19,14 @@ internal class ImageIntentActionJvm(
     private val exporter: ImageLoaderJvm
 ) : ImageIntentAction.Mutable {
 
-    override suspend fun shareImage(imagePath: List<String>) = exporter.saveOriginals(imagePath)
+    override suspend fun shareFiles(imagePaths: List<String>) = exporter.saveOriginals(imagePaths)
 
     override suspend fun shareImage(imagePath: String) = exporter.saveToGallery(imagePath)
+
+    override suspend fun shareImageLink(imageUrl: String) = withContext(Dispatchers.Main) {
+        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(imageUrl), null)
+        ImageIntentAction.LinkShareResult.Copied
+    }
 
     override suspend fun launchOpenWith(imagePath: String) = withContext(Dispatchers.IO) {
         val original = downloader.download(imagePath)

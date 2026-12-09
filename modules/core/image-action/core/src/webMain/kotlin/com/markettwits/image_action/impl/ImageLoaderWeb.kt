@@ -16,9 +16,11 @@ import org.w3c.files.File
 import org.w3c.files.FilePropertyBag
 import kotlin.js.JsArray
 import kotlin.js.JsBoolean
+import kotlin.js.JsString
 import kotlin.js.Promise
 import kotlin.js.toBoolean
 import kotlin.js.toJsArray
+import kotlin.js.toJsString
 
 @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 internal class ImageLoaderWeb(private val downloader: OriginalImageDownloader) :
@@ -31,17 +33,24 @@ internal class ImageLoaderWeb(private val downloader: OriginalImageDownloader) :
         download(blob, original.exportName(metadata))
     }
 
-    override suspend fun shareImage(imagePath: String) = shareImage(listOf(imagePath))
+    override suspend fun shareImage(imagePath: String) = shareOriginals(listOf(imagePath), asFiles = false)
 
-    override suspend fun shareImage(imagePath: List<String>) {
-        if (imagePath.isEmpty()) return
-        val originals = imagePath.map { downloader.download(it) }
+    override suspend fun shareFiles(imagePaths: List<String>) = shareOriginals(imagePaths, asFiles = true)
+
+    override suspend fun shareImageLink(imageUrl: String): ImageIntentAction.LinkShareResult =
+        if (copyOrShareLinkWithBrowser(imageUrl.toJsString()).await<JsBoolean>().toBoolean())
+            ImageIntentAction.LinkShareResult.Copied
+        else ImageIntentAction.LinkShareResult.Shared
+
+    private suspend fun shareOriginals(imagePaths: List<String>, asFiles: Boolean) {
+        if (imagePaths.isEmpty()) return
+        val originals = imagePaths.map { downloader.download(it) }
         val files = originals.map { original ->
             File(listOf(original.bytes.toTypedArray()).toJsArray(), original.fileName,
-                FilePropertyBag(type = original.mimeType))
+                FilePropertyBag(type = if (asFiles) "application/octet-stream" else original.mimeType))
         }
         // Downloads also work when the browser cannot share files or the user activation expires.
-        if (shareFiles(files.toJsArray()).await<JsBoolean>().toBoolean()) return
+        if (shareFilesWithBrowser(files.toJsArray()).await<JsBoolean>().toBoolean()) return
         if (files.size == 1) {
             download(files.single(), files.single().name)
         } else {
@@ -78,7 +87,28 @@ internal class ImageLoaderWeb(private val downloader: OriginalImageDownloader) :
 }
 
 @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
-internal expect fun shareFiles(files: JsArray<File>): Promise<JsBoolean>
+internal expect fun shareFilesWithBrowser(files: JsArray<File>): Promise<JsBoolean>
+
+@OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+internal expect fun copyOrShareLinkWithBrowser(url: JsString): Promise<JsBoolean>
+
+internal const val SHARE_LINK_FUNCTION = """
+function (url) {
+    var data = {url: url};
+    var copy = function () {
+        return Promise.resolve().then(function () {
+            return navigator.clipboard.writeText(url);
+        }).then(function () { return true; });
+    };
+    if (typeof navigator.share === 'function' &&
+        (typeof navigator.canShare !== 'function' || navigator.canShare(data))) {
+        return navigator.share(data).then(function () { return false; }, function (error) {
+            return error.name === 'AbortError' ? false : copy();
+        });
+    }
+    return copy();
+}
+"""
 
 internal const val SHARE_FILES_FUNCTION = """
 function (files) {

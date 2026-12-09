@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +72,7 @@ internal fun FullImageScreen(
     imageTransition: HomeImageTransition,
     transitionRunning: Boolean,
     isVisible: Boolean,
+    onShare: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val allowUpscaling = LocalArtworkUpscaling.current
@@ -191,6 +193,9 @@ internal fun FullImageScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(22.dp))
                 }
                 Spacer(Modifier.weight(1f))
+                FullImageButton(stringResource(Res.string.share_image), onShare) {
+                    Icon(Icons.Outlined.Share, null, Modifier.size(22.dp))
+                }
                 if (fullState is AsyncImagePainter.State.Error) FullImageButton(
                     stringResource(Res.string.retry_loading), { retryAttempt++ }) {
                     Icon(Icons.Outlined.Refresh, null, Modifier.size(22.dp))

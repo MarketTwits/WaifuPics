@@ -29,7 +29,7 @@ import waifupics.modules.features.gallery.generated.resources.*
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ColumnScope.InfoImageContent(modifier: Modifier = Modifier, onDismiss: () -> Unit) {
+internal fun ColumnScope.InfoImageContent(onShare: () -> Unit, onSave: () -> Unit, modifier: Modifier = Modifier) {
     val viewModel: GalleryScreenViewModel = ApplicationViewModel()
     val image by viewModel.currentImage().collectAsState()
     val clipboard = LocalClipboardManager.current
@@ -65,15 +65,13 @@ internal fun ColumnScope.InfoImageContent(modifier: Modifier = Modifier, onDismi
                 maxItemsInEachRow = actionsPerRow,
                 horizontalArrangement = Arrangement.spacedBy(WaifuSpacing.item),
                 verticalArrangement = Arrangement.spacedBy(WaifuSpacing.small)) {
-                WaifuActionButton(stringResource(Res.string.share), viewModel::onClickShareImage,
+                WaifuActionButton(stringResource(Res.string.share), onShare,
                     modifier = Modifier.weight(1f), icon = Icons.Outlined.Share)
                 WaifuActionButton(stringResource(Res.string.use_as), viewModel::onClickSetImageAs,
                     modifier = Modifier.weight(1f), icon = Icons.AutoMirrored.Filled.OpenInNew)
             }
-            WaifuActionButton(stringResource(Res.string.save_to_gallery), {
-                viewModel.onClickSaveToGallery()
-                onDismiss()
-            }, modifier = Modifier.fillMaxWidth(), icon = Icons.Default.Save,
+            WaifuActionButton(stringResource(Res.string.save_to_gallery), onSave,
+                modifier = Modifier.fillMaxWidth(), icon = Icons.Default.Save,
                 style = WaifuActionStyle.Outlined)
         }
     }

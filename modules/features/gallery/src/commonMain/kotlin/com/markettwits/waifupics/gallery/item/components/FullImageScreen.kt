@@ -22,6 +22,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.*
 import com.markettwits.core_ui.components.image.LocalArtworkUpscaling
+import com.markettwits.core_ui.components.design.WaifuImageLinkFeedback
+import com.markettwits.core_ui.components.design.WaifuImagePreparationDialog
+import com.markettwits.core_ui.components.design.WaifuImageShareSheet
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -36,8 +39,10 @@ import androidx.compose.ui.geometry.Offset
 import com.markettwits.waifupics.gallery.item.components.bottomBar.BottomBarScreenImage
 import com.markettwits.waifupics.gallery.item.components.image.ZoomablePagerImage
 import com.markettwits.waifupics.gallery.item.components.image.PrefetchGalleryBackdrops
+import com.markettwits.waifupics.gallery.item.components.info.InfoImageBottomSheet
 import com.markettwits.waifupics.gallery.item.components.topbar.TopBarScreenImage
 import com.markettwits.waifupics.gallery.item.viewmodel.GalleryScreenViewModel
+import com.markettwits.waifupics.gallery.item.viewmodel.GalleryScreenViewModel.ImageAction
 import com.markettwits.waifupics.gallery.items.components.animations.GalleryImageTransition
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import kotlinx.coroutines.Job
@@ -61,6 +66,9 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
     val focusRequester = remember { FocusRequester() }
     val currentImage by viewModel.currentImage().collectAsState()
     val state by viewModel.state().collectAsState()
+    val actionInProgress by viewModel.actionInProgress.collectAsState()
+    var showInfo by remember { mutableStateOf(false) }
+    var showShare by remember { mutableStateOf(false) }
     val images = remember(state.items) { state.items.filterIsInstance<ImageFavoriteUi.Base>() }
     val ids = remember(images) { images.map { it.id } }
     val pagerState = rememberPagerState(initialPage = images.indexOfFirst { it.id == currentImage.id }.coerceAtLeast(0)) {
@@ -136,15 +144,16 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
     }
     if (images.isEmpty()) return
     val actionSnackbar = remember { SnackbarHostState() }
+    WaifuImageLinkFeedback(viewModel.imageLinksCopied, actionSnackbar)
     val saveFailed = stringResource(Res.string.gallery_save_failed)
     val shareFailed = stringResource(Res.string.gallery_share_failed)
     val useAsFailed = stringResource(Res.string.gallery_use_as_failed)
     LaunchedEffect(viewModel, saveFailed, shareFailed, useAsFailed) {
         viewModel.actionFailures.collect { failure ->
             actionSnackbar.showSnackbar(when (failure) {
-                GalleryScreenViewModel.ActionFailure.Save -> saveFailed
-                GalleryScreenViewModel.ActionFailure.Share -> shareFailed
-                GalleryScreenViewModel.ActionFailure.UseAs -> useAsFailed
+                ImageAction.Save -> saveFailed
+                ImageAction.Share -> shareFailed
+                ImageAction.UseAs -> useAsFailed
             })
         }
     }
@@ -258,7 +267,7 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
                     scope.launch { zoom.changeScaleAtCenter(if (zoom.scale > 1.01f) 1f else 2f, tween(160)) }
                 }
             }) else null,
-            onClickGoBack = close)
+            onClickGoBack = close, onClickInformation = { showInfo = true })
         BottomBarScreenImage(showUI = controlsVisible, images = images, selectedIndex = displayedIndex,
             onPreview = {
                 navigationJob?.cancel()
@@ -278,8 +287,23 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
                     }
                 }
             }, actionsEnabled = previewIndex == null && !pagerState.isScrollInProgress && currentImage.id == displayed.id,
-            onClickDeleteImage = viewModel::onClickDelete, onClickShareImage = viewModel::onClickShareImage,
+            onClickDeleteImage = viewModel::onClickDelete, onClickShareImage = { showShare = true },
             onHeightChanged = onBottomOverlayHeightChanged, matte = matte, showFilmstrip = showFilmstrip)
         SnackbarHost(actionSnackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        if (showInfo) InfoImageBottomSheet(
+            onShare = { showShare = true },
+            onSave = viewModel::onClickSaveToGallery,
+            onDismiss = { showInfo = false }
+        )
+        if (showShare) WaifuImageShareSheet(
+            onDismiss = { showShare = false },
+            onShareImage = viewModel::onClickShareImage,
+            onShareLink = viewModel::onClickShareLink
+        )
+        when (actionInProgress) {
+            ImageAction.Save -> WaifuImagePreparationDialog(saving = true, onCancel = viewModel::cancelImagePreparation)
+            ImageAction.Share -> WaifuImagePreparationDialog(onCancel = viewModel::cancelImagePreparation)
+            else -> Unit
+        }
     }
 }

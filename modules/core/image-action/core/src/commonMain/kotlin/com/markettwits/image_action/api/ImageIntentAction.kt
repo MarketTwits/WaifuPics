@@ -7,20 +7,17 @@ interface ImageIntentAction {
      */
     interface ShareImage : ImageIntentAction {
 
-        /**
-         * Shares multiple images.
-         *
-         * @param imagePath List of image paths to share.
-         */
-        suspend fun shareImage(imagePath: List<String>)
-
-        /**
-         * Shares a single image.
-         *
-         * @param imagePath Path of the image to share.
-         */
+        /** Shares one original as image media. */
         suspend fun shareImage(imagePath: String)
+
+        /** Shares multiple originals as file attachments. */
+        suspend fun shareFiles(imagePaths: List<String>)
+
+        /** Shares the original image URL or copies it when system sharing is unavailable. */
+        suspend fun shareImageLink(imageUrl: String): LinkShareResult
     }
+
+    enum class LinkShareResult { Shared, Copied }
 
     /**
      * Interface for launching various image-related actions.

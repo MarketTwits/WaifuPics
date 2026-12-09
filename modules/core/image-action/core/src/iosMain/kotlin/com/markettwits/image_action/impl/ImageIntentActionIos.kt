@@ -7,6 +7,8 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSItemProvider
+import platform.Foundation.NSItemProviderRepresentationVisibilityAll
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.NSUUID
@@ -16,18 +18,42 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UISceneActivationStateForegroundActive
 import platform.UIKit.UIWindowScene
 import platform.UIKit.popoverPresentationController
+import platform.UniformTypeIdentifiers.UTType
+import platform.UniformTypeIdentifiers.UTTypeImage
 
 internal class ImageIntentActionIos(private val downloader: OriginalImageDownloader) : ImageIntentAction.Mutable {
 
-    override suspend fun shareImage(imagePath: String) = shareImage(listOf(imagePath))
+    override suspend fun shareImage(imagePath: String) = withContext(Dispatchers.IO) {
+        val original = downloader.download(imagePath)
+        val bytes = original.bytes.asNSData()
+        val imageType = UTType.typeWithMIMEType(original.mimeType, conformingToType = UTTypeImage) ?: UTTypeImage
+        val item = NSItemProvider().apply {
+            suggestedName = original.fileName
+            registerDataRepresentationForTypeIdentifier(
+                imageType.identifier, NSItemProviderRepresentationVisibilityAll
+            ) { completion ->
+                completion?.invoke(bytes, null)
+                null
+            }
+        }
+        withContext(Dispatchers.Main) {
+            presentShare(UIActivityViewController(activityItems = listOf(item), applicationActivities = null))
+        }
+    }
 
-    override suspend fun shareImage(imagePath: List<String>) = withContext(Dispatchers.IO) {
-        if (imagePath.isEmpty()) return@withContext
+    override suspend fun shareImageLink(imageUrl: String) = withContext(Dispatchers.Main) {
+        val url = checkNotNull(NSURL.URLWithString(imageUrl)) { "Invalid image URL" }
+        presentShare(UIActivityViewController(activityItems = listOf(url), applicationActivities = null))
+        ImageIntentAction.LinkShareResult.Shared
+    }
+
+    override suspend fun shareFiles(imagePaths: List<String>) = withContext(Dispatchers.IO) {
+        if (imagePaths.isEmpty()) return@withContext
         val directory = NSTemporaryDirectory().trimEnd('/') + "/WaifuPics-" + NSUUID().UUIDString
         val files = NSFileManager.defaultManager
         var presented = false
         try {
-            val urls = imagePath.mapIndexed { index, path ->
+            val urls = imagePaths.mapIndexed { index, path ->
                 val original = downloader.download(path)
                 val parent = "$directory/$index"
                 check(files.createDirectoryAtPath(parent, withIntermediateDirectories = true, attributes = null, error = null))
@@ -36,24 +62,11 @@ internal class ImageIntentActionIos(private val downloader: OriginalImageDownloa
                 NSURL.fileURLWithPath(file)
             }
             withContext(Dispatchers.Main) {
-                val window = UIApplication.sharedApplication.connectedScenes.filterIsInstance<UIWindowScene>()
-                    .firstOrNull { it.activationState == UISceneActivationStateForegroundActive }?.keyWindow
-                var controller = checkNotNull(window?.rootViewController) { "Could not open the share sheet" }
-                while (controller.presentedViewController != null) {
-                    controller = checkNotNull(controller.presentedViewController)
-                }
-
                 val share = UIActivityViewController(urls, null)
-                share.popoverPresentationController()?.apply {
-                    sourceView = controller.view
-                    sourceRect = controller.view.bounds.useContents {
-                        CGRectMake(origin.x + size.width / 2, origin.y + size.height / 2, 1.0, 1.0)
-                    }
-                }
                 share.completionWithItemsHandler = { _, _, _, _ ->
                     files.removeItemAtPath(directory, error = null)
                 }
-                controller.presentViewController(share, animated = true, completion = null)
+                presentShare(share)
                 presented = true
             }
         } finally {
@@ -61,7 +74,23 @@ internal class ImageIntentActionIos(private val downloader: OriginalImageDownloa
         }
     }
 
-    override suspend fun launchOpenWith(imagePath: String) = shareImage(imagePath)
+    private fun presentShare(share: UIActivityViewController) {
+        val window = UIApplication.sharedApplication.connectedScenes.filterIsInstance<UIWindowScene>()
+            .firstOrNull { it.activationState == UISceneActivationStateForegroundActive }?.keyWindow
+        var controller = checkNotNull(window?.rootViewController) { "Could not open the share sheet" }
+        while (controller.presentedViewController != null) {
+            controller = checkNotNull(controller.presentedViewController)
+        }
+        share.popoverPresentationController()?.apply {
+            sourceView = controller.view
+            sourceRect = controller.view.bounds.useContents {
+                CGRectMake(origin.x + size.width / 2, origin.y + size.height / 2, 1.0, 1.0)
+            }
+        }
+        controller.presentViewController(share, animated = true, completion = null)
+    }
 
-    override suspend fun launchUseAs(imagePath: String) = shareImage(imagePath)
+    override suspend fun launchOpenWith(imagePath: String) = shareFiles(listOf(imagePath))
+
+    override suspend fun launchUseAs(imagePath: String) = shareFiles(listOf(imagePath))
 }

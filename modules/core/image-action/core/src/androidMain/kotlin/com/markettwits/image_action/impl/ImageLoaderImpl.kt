@@ -6,6 +6,8 @@ import android.os.Build
 import android.provider.MediaStore
 import com.markettwits.image_action.api.ImageExportMetadata
 import com.markettwits.image_action.api.ImageLoader
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal class ImageLoaderImpl(
     private val context: Context,
@@ -26,9 +28,11 @@ internal class ImageLoaderImpl(
             }
         }
         val resolver = context.contentResolver
+        currentCoroutineContext().ensureActive()
         val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
         try {
             checkNotNull(resolver.openOutputStream(uri)).use { it.write(bytes) }
+            currentCoroutineContext().ensureActive()
             if (supportsPending) {
                 val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
                 check(resolver.update(uri, publish, null, null) == 1) { "Could not publish image" }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -171,6 +172,79 @@ class ImageViewModelTest {
         settle()
         assertEquals(listOf(image(1).imageUrl), share.urls)
         assertEquals(listOf(1), repository.favorites.map { it.first })
+    }
+
+    @Test
+    fun imageShareReportsPreparationAndAllowsRetryAfterFailure() = runTest {
+        settle()
+        model.obtainImageState(1, image(1).imageUrl, loaded(1))
+        val preparation = CompletableDeferred<Unit>()
+        share.beforeImageShare = { preparation.await() }
+
+        model.onClickShareImage()
+        model.onClickShareImage()
+        runCurrent()
+        assertTrue(model.isPreparingShare.value)
+        assertEquals(listOf(image(1).imageUrl), share.urls)
+
+        preparation.completeExceptionally(IllegalStateException("download failed"))
+        runCurrent()
+        assertFalse(model.isPreparingShare.value)
+        assertEquals("download failed", assertIs<RandomImageState.Error>(model.state().value).message)
+
+        share.beforeImageShare = {}
+        model.onClickShareImage()
+        runCurrent()
+        assertEquals(listOf(image(1).imageUrl, image(1).imageUrl), share.urls)
+        assertFalse(model.isPreparingShare.value)
+    }
+
+    @Test
+    fun cancelShareStopsPreparationAndAllowsAnotherAttempt() = runTest {
+        settle()
+        model.obtainImageState(1, image(1).imageUrl, loaded(1))
+        val download = CompletableDeferred<Unit>()
+        var stopped = false
+        share.beforeImageShare = {
+            try {
+                download.await()
+            } finally {
+                stopped = true
+            }
+        }
+
+        model.onClickShareImage()
+        assertTrue(model.isPreparingShare.value)
+        model.cancelSharePreparation()
+        runCurrent()
+
+        assertTrue(stopped)
+        assertFalse(model.isPreparingShare.value)
+        assertIs<RandomImageState.Success>(model.state().value)
+
+        share.beforeImageShare = {}
+        model.onClickShareImage()
+        assertEquals(listOf(image(1).imageUrl, image(1).imageUrl), share.urls)
+        assertFalse(model.isPreparingShare.value)
+    }
+
+    @Test
+    fun linkShareUsesTheOriginalUrlWithoutPreparingAnAttachment() = runTest {
+        repository.fetch = { listOf(
+            image(1).copy(imageData = ImageSourceUi("https://example.com/art/1", "safe")),
+            image(2)
+        ) }
+        settle()
+        model.obtainImageState(1, image(1).imageUrl, loaded(1))
+
+        model.onClickShareLink()
+        model.onPageChanged(1)
+        runCurrent()
+
+        assertEquals(listOf(image(1).imageUrl), share.links)
+        assertTrue(share.urls.isEmpty())
+        assertFalse(model.isPreparingShare.value)
+        model.imageLinksCopied.first()
     }
 
     @Test
@@ -410,8 +484,19 @@ class ImageViewModelTest {
     }
     private class FakeShare : ImageIntentAction.ShareImage {
         val urls = mutableListOf<String>()
-        override suspend fun shareImage(imagePath: String) { urls.add(imagePath) }
-        override suspend fun shareImage(imagePath: List<String>) { urls.addAll(imagePath) }
+        val links = mutableListOf<String>()
+        var beforeImageShare: suspend () -> Unit = {}
+        override suspend fun shareImage(imagePath: String) {
+            urls.add(imagePath)
+            beforeImageShare()
+        }
+        override suspend fun shareFiles(imagePaths: List<String>) {
+            error("The feed only shares one image at a time")
+        }
+        override suspend fun shareImageLink(imageUrl: String): ImageIntentAction.LinkShareResult {
+            links.add(imageUrl)
+            return ImageIntentAction.LinkShareResult.Copied
+        }
     }
 }
 
