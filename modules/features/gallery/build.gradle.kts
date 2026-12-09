@@ -19,6 +19,7 @@ kotlin{
         implementation(project(path = ":modules:core:async"))
         implementation(project(path = ":modules:core:image-action:core"))
         implementation(libs.compose.resources)
+        implementation(libs.compose.ui.backhandler)
         implementation(libs.kotlinx.datetime)
         implementation(libs.koin.core)
     }
