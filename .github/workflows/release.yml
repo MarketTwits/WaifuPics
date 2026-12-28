@@ -100,7 +100,16 @@ jobs:
           RELEASE_VERSION: ${{ needs.version.outputs.version_name }}
         run: |
           mkdir -p release-assets
+          python3 scripts/check_android_release.py "$SIGNED_APK"
           cp "$SIGNED_APK" "release-assets/WaifuPics-v${RELEASE_VERSION}-android-universal.apk"
+
+      - name: Archive R8 mapping for crash reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-r8-mapping-v${{ needs.version.outputs.version_name }}-${{ needs.version.outputs.version_code }}
+          path: modules/instances/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          compression-level: 9
 
       - name: Upload Android release asset
         uses: actions/upload-artifact@v7
