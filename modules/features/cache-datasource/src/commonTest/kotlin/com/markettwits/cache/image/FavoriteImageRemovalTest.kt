@@ -9,6 +9,7 @@ import kotlin.test.*
 
 class FavoriteImageRemovalTest {
     private fun image(id: Int) = ImageFavoriteCache(id, "image-$id", 300 + id, 500 + id, 1000L + id, id % 2 == 0)
+    private fun keys(vararg ids: Int) = ids.mapTo(mutableSetOf()) { image(it).identity() }
     private val original = (1..5).map(::image)
 
     @Test fun singleAndBatchRestoreExactRecordsAndOrder() {
@@ -55,10 +56,20 @@ class FavoriteImageRemovalTest {
         assertEquals(original, restoreFavoriteImages(restored, listOf(removal)))
     }
 
+    @Test fun delayedDeleteCannotRemoveReusedIdOrNewerSave() = runTest {
+        val replaced = image(1).copy(netUrl = "other")
+        val savedAgain = image(2).copy(created = 2000L)
+        val data = ImagesCacheDataSource(KStore(default = emptyList(),
+            codec = MemoryCodec(listOf(replaced, savedAgain, image(3)))))
+        val removal = data.removeForUndo(keys(1, 2, 3))
+        assertEquals(listOf(image(3)), removal.removed)
+        assertEquals(listOf(replaced, savedAgain), data.getAll())
+    }
+
     @Test fun actualStoreDeletesBatchInOneWriteAndRestoresMetadata() = runTest {
         val codec = MemoryCodec(original)
         val data = ImagesCacheDataSource(KStore(default = emptyList(), codec = codec))
-        val removal = data.removeForUndo(setOf(1, 3, 5, 99))
+        val removal = data.removeForUndo(keys(1, 3, 5, 99))
         assertEquals(1, codec.writes)
         assertEquals(listOf(image(2), image(4)), data.getAll())
         data.write(image(6))
@@ -69,8 +80,8 @@ class FavoriteImageRemovalTest {
 
     @Test fun concurrentRemovalsAndSaveNeverLoseOtherRecords() = runTest {
         val data = ImagesCacheDataSource(KStore(default = emptyList(), codec = MemoryCodec(original)))
-        val first = async { data.removeForUndo(setOf(1, 2)) }
-        val second = async { data.removeForUndo(setOf(3, 4)) }
+        val first = async { data.removeForUndo(keys(1, 2)) }
+        val second = async { data.removeForUndo(keys(3, 4)) }
         val addition = async { data.write(image(6)) }
         addition.await()
         // Calls can acquire the store lock in either order; restore in actual deletion order.
@@ -86,8 +97,8 @@ class FavoriteImageRemovalTest {
         data.delete("missing")
         data.write(image(1))
         assertEquals(listOf(image(1)), data.getAll())
-        assertEquals(listOf(image(1)), data.removeForUndo(setOf(1)).removed)
-        assertTrue(data.removeForUndo(setOf(1)).removed.isEmpty())
+        assertEquals(listOf(image(1)), data.removeForUndo(keys(1)).removed)
+        assertTrue(data.removeForUndo(keys(1)).removed.isEmpty())
     }
 
     private class MemoryCodec(var value: List<ImageFavoriteCache>?) : Codec<List<ImageFavoriteCache>> {

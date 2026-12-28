@@ -1,9 +1,9 @@
 package com.markettwits.waifupics.cache.kstore
 
 import io.github.xxfast.kstore.KStore
-import io.github.xxfast.kstore.file.extensions.listStoreOf
-import io.github.xxfast.kstore.file.storeOf
+import io.github.xxfast.kstore.file.FileCodec
 import kotlinx.io.files.Path
+import io.github.xxfast.kstore.file.storeOf
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -12,9 +12,10 @@ actual inline fun <reified T : @Serializable Any> storeOfWrapper(
     fileName: String,
     default: T?,
     enableCache: Boolean,
-    json: Json
+    json: Json,
+    legacyPath: String?
 ): KStore<T> {
-    val fullPath = Path("$path/$fileName")
+    val fullPath = persistentFile(path, fileName, legacyPath)
     return storeOf(fullPath, default, enableCache, json)
 }
 
@@ -23,8 +24,14 @@ actual inline fun <reified T : @Serializable Any> listStoreOfWrapper(
     fileName: String,
     default: List<T>,
     enableCache: Boolean,
-    json: Json
+    json: Json,
+    legacyPath: String?
 ): KStore<List<T>> {
-    val fullPath = Path("$path/$fileName")
-    return listStoreOf(fullPath, default, enableCache, json)
+    val fullPath = persistentFile(path, fileName, legacyPath)
+    val mirror = Path("$fullPath.recovery")
+    return KStore(default, enableCache, RecoverableListCodec(
+        FileCodec<List<T>>(fullPath, json = json), FileCodec<List<T>>(mirror, json = json),
+        copyPrimary = { mirrorFile(fullPath, mirror) },
+        restorePrimary = { mirrorFile(mirror, fullPath) }
+    ) { mirrorMatches(fullPath, mirror) })
 }

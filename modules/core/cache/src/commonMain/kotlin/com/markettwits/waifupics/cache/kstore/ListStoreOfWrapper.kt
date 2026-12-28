@@ -11,6 +11,7 @@ expect inline fun <reified T : @Serializable Any> storeOfWrapper(
     default: T? = null,
     enableCache: Boolean = true,
     json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+    legacyPath: String? = null,
 ): KStore<T>
 
 expect inline fun <reified T : @Serializable Any> listStoreOfWrapper(
@@ -19,6 +20,7 @@ expect inline fun <reified T : @Serializable Any> listStoreOfWrapper(
     default: List<T> = emptyList(),
     enableCache: Boolean = true,
     json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+    legacyPath: String? = null,
 ): KStore<List<T>>
 
 

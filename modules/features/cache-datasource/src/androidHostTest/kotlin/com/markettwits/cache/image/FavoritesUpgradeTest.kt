@@ -4,6 +4,7 @@ import com.markettwits.waifupics.cache.kstore.listStoreOfWrapper
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.*
@@ -67,7 +68,7 @@ class FavoritesUpgradeTest {
         withOldFile { file, data ->
             data.write(added)
             val before = data.getAll()
-            val removal = data.removeForUndo(setOf(1, 3))
+            val removal = data.removeForUndo(before.filter { it.id != 2 }.mapTo(mutableSetOf()) { it.identity() })
             assertEquals(listOf(2), data.getAll().map { it.id })
             data.restoreRemoved(listOf(removal))
             assertEquals(before, data(requireNotNull(file.parentFile)).getAll())
@@ -78,11 +79,28 @@ class FavoritesUpgradeTest {
         withOldFile { file, data ->
             data.write(added)
             val before = data.getAll()
-            val removal = data.removeForUndo(setOf(1, 2, 3))
+            val removal = data.removeForUndo(before.mapTo(mutableSetOf()) { it.identity() })
             assertTrue(data.getAll().isEmpty())
             data.restoreRemoved(listOf(removal))
             assertEquals(before, data(requireNotNull(file.parentFile)).getAll())
             assertTrue(data.getAll()[1].protected)
+        }
+    }
+
+    @Test fun concurrentTogglesAreAtomicAndAnIdCollisionDoesNotRemoveAnotherPhoto() = runTest {
+        withOldFile { file, data ->
+            val previous = data.getAll()
+            val cache = ImageCacheRepository.Base(data, ImageUiToCacheMapper.Base())
+            suspend fun toggle() = cache.addOrDelete(added.id, added.width, added.height, added.netUrl, false)
+            coroutineScope {
+                repeat(24) { launch(Dispatchers.Default) { toggle() } }
+            }
+            assertEquals(previous, data.getAll())
+            toggle()
+            cache.addOrDelete(added.id, 500, 700, "https://images.example/different.jpg", false)
+            assertEquals(previous.map { it.netUrl } + added.netUrl, data.getAll().map { it.netUrl })
+            toggle()
+            assertEquals(previous, data(requireNotNull(file.parentFile)).getAll())
         }
     }
 

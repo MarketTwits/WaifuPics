@@ -9,7 +9,9 @@ data class ApplicationSettings(
     val theme: ColorTheme,
     val galleryColumns: Int = 0,
     val galleryGroupByMonth: Boolean = false,
-    val galleryKeepAspectRatio: Boolean = false
+    // Missing in older settings. An explicit grid preference must survive a restart.
+    val galleryKeepAspectRatio: Boolean? = null,
+    val originalCacheMiB: Int = 16
 ) {
 
     companion object{
