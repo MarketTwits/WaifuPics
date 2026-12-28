@@ -29,6 +29,5 @@ kotlin {
     sourceSets.commonMain.dependencies {
         implementation(project(path = ":modules:features:root"))
         implementation(project(path = ":modules:core:core-ui"))
-        implementation(project(path = ":modules:core:async"))
     }
 }

@@ -8,7 +8,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,7 +46,10 @@ fun WaifuImageMetadataSections(imageKey: Any, artistName: String?, ageRating: St
     val source = sourceUrl.orEmpty().trim()
     val host = imageSourceHost(source)
     val palette = remember(colorPalette) { imagePaletteSwatches(colorPalette) }
-    val cleanTags = remember(tags) { tags.map(String::trim).filter(String::isNotEmpty).distinct() }
+    val desktop = LocalDesktopShortcuts.current
+    val cleanTags = remember(tags, desktop) {
+        if (desktop) imageTagLabels(tags) else tags.map(String::trim).filter(String::isNotEmpty).distinct()
+    }
     val copyText: (String) -> Unit = { text ->
         if (!copying) scope.launch(start = CoroutineStart.UNDISPATCHED) {
             copying = true
@@ -76,6 +79,7 @@ fun WaifuImageMetadataSections(imageKey: Any, artistName: String?, ageRating: St
             WaifuInfoField(stringResource(Res.string.age_rating), waifuImageRatingLabel(ageRating), Modifier.weight(1f))
         }
         HorizontalDivider(Modifier.padding(horizontal = WaifuSpacing.screen), color = MaterialTheme.colorScheme.outlineVariant)
+        if (desktop && cleanTags.isNotEmpty()) ImageTags(cleanTags)
         if (copyError) MetadataError(stringResource(Res.string.image_copy_failed), Modifier.padding(horizontal = WaifuSpacing.screen))
         Column(verticalArrangement = Arrangement.spacedBy(WaifuSpacing.item)) {
             WaifuSectionLabel(stringResource(Res.string.image_palette_title), Modifier.padding(horizontal = WaifuSpacing.screen))
@@ -83,9 +87,16 @@ fun WaifuImageMetadataSections(imageKey: Any, artistName: String?, ageRating: St
             else {
                 Text(stringResource(Res.string.image_palette_copy_hint), Modifier.padding(horizontal = WaifuSpacing.screen),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = WaifuSpacing.screen),
-                    horizontalArrangement = Arrangement.spacedBy(WaifuSpacing.item)) {
+                val swatches: @Composable () -> Unit = {
                     palette.forEach { swatch -> PaletteTile(swatch, copiedValue == swatch.hex, !copying) { copyText(swatch.hex) } }
+                }
+                if (desktop) {
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = WaifuSpacing.screen),
+                        horizontalArrangement = Arrangement.spacedBy(WaifuSpacing.item),
+                        verticalArrangement = Arrangement.spacedBy(WaifuSpacing.item)) { swatches() }
+                } else {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = WaifuSpacing.screen),
+                        horizontalArrangement = Arrangement.spacedBy(WaifuSpacing.item)) { swatches() }
                 }
             }
         }
@@ -97,12 +108,12 @@ fun WaifuImageMetadataSections(imageKey: Any, artistName: String?, ageRating: St
                     Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 1 else 2,
+                FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = if (desktop || LocalDensity.current.fontScale > 1.3f) 1 else 2,
                     horizontalArrangement = Arrangement.spacedBy(WaifuSpacing.item),
                     verticalArrangement = Arrangement.spacedBy(WaifuSpacing.small)) {
                     WaifuActionButton(stringResource(Res.string.open_image_source),
                         { linkError = runCatching { uriHandler.openUri(source) }.isFailure },
-                        Modifier.weight(1f), icon = Icons.Outlined.OpenInNew)
+                        Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.OpenInNew)
                     WaifuActionButton(stringResource(if (copiedValue == source) Res.string.image_copied else Res.string.copy_image_source),
                         { copyText(source) }, Modifier.weight(1f), enabled = !copying,
                         icon = if (copiedValue == source) Icons.Default.Check else Icons.Outlined.ContentCopy,
@@ -111,13 +122,24 @@ fun WaifuImageMetadataSections(imageKey: Any, artistName: String?, ageRating: St
                 if (linkError) MetadataError(stringResource(Res.string.image_source_open_failed))
             } else InformationText(stringResource(Res.string.image_not_provided))
         }
-        Column(Modifier.padding(horizontal = WaifuSpacing.screen), verticalArrangement = Arrangement.spacedBy(WaifuSpacing.item)) {
-            WaifuSectionLabel(stringResource(Res.string.image_tags))
-            if (cleanTags.isEmpty()) InformationText(stringResource(Res.string.image_not_provided))
-            else SelectionContainer {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(WaifuSpacing.small), verticalArrangement = Arrangement.spacedBy(WaifuSpacing.small)) {
-                    cleanTags.forEach { WaifuTag(it) }
-                }
+        if (!desktop) ImageTags(cleanTags)
+    }
+}
+
+fun imageTagLabels(tags: List<String>): List<String> = tags
+    .map { it.trim().trimStart('#').replace('_', ' ').trim() }
+    .filter(String::isNotEmpty)
+    .distinctBy { it.lowercase() }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImageTags(cleanTags: List<String>) {
+    Column(Modifier.padding(horizontal = WaifuSpacing.screen), verticalArrangement = Arrangement.spacedBy(WaifuSpacing.item)) {
+        WaifuSectionLabel(stringResource(Res.string.image_tags))
+        if (cleanTags.isEmpty()) InformationText(stringResource(Res.string.image_not_provided))
+        else SelectionContainer {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(WaifuSpacing.small), verticalArrangement = Arrangement.spacedBy(WaifuSpacing.small)) {
+                cleanTags.forEach { WaifuTag(it) }
             }
         }
     }

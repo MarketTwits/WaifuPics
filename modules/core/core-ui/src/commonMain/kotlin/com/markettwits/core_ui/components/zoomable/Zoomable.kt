@@ -175,6 +175,8 @@ private suspend fun AwaitPointerEventScope.forEachPointerEventUntilReleased(
     do {
         val mainEvent = awaitPointerEvent(pass = PointerEventPass.Main)
         if (mainEvent.changes.fastAny { it.isConsumed }) {
+            // The pager may have claimed this swipe before we crossed touch slop.
+            onCancel()
             break
         }
 
@@ -395,6 +397,7 @@ private class ZoomableNode(
             zoomState.setLayoutSize(measuredSize)
             this.zoomState = zoomState
         }
+        if (!zoomEnabled) tapEligible = false
         this.zoomEnabled = zoomEnabled
         this.enableOneFingerZoom = enableOneFingerZoom
         this.scrollGesturePropagation = scrollGesturePropagation
@@ -403,10 +406,15 @@ private class ZoomableNode(
         this.onDoubleTap = onDoubleTap
     }
 
+    // A single tap is delivered only after the double-tap timeout. The viewer can
+    // finish opening in that interval, so checking readiness only on release is too late.
+    private var tapEligible = false
+
     val pointerInputNode = delegate(SuspendingPointerInputModifierNode {
         detectTransformGestures(
             cancelIfZoomCanceled = snapBackEnabled,
             onGestureStart = {
+                tapEligible = zoomEnabled
                 resetConsumeGesture()
                 zoomState.startGesture()
             },
@@ -434,9 +442,9 @@ private class ZoomableNode(
                     }
                 }
             },
-            onTap = onTap,
+            onTap = { position -> if (tapEligible) onTap(position) },
             onDoubleTap = { position ->
-                coroutineScope.launch {
+                if (tapEligible) coroutineScope.launch {
                     onDoubleTap(position)
                 }
             },

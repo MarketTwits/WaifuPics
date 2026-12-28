@@ -14,6 +14,21 @@ pluginManagement {
     }
 }
 dependencyResolutionManagement {
+    // Compose 1.13 uses Skiko 0.156.1. Coil 3.6.3 still requests 0.150.1.
+    // Revisit this rule when moving to Coil 3.7 and the Kotlin 2.5 toolchain.
+    components {
+        for (target in listOf("jvm", "js", "wasm-js", "iosarm64", "iossimulatorarm64")) {
+            withModule("io.coil-kt.coil3:coil-core-$target") {
+                if (id.version == "3.6.3") allVariants {
+                    withDependencies {
+                        filter { it.group == "org.jetbrains.skiko" && it.name == "skiko" }
+                            .forEach { it.version { require("0.156.1") } }
+                    }
+                }
+            }
+        }
+    }
+
     repositories {
         google()
         mavenCentral()
@@ -37,7 +52,6 @@ include(":modules:features:cache-datasource")
 include(":modules:features:gallery")
 include(":modules:features:about")
 include(":modules:features:navigation")
-include(":modules:core:async")
 include(":modules:core:image-action:core")
 include(":modules:core:cache")
 include(":modules:core:paths")

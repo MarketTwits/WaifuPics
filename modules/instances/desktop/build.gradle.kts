@@ -29,8 +29,6 @@ kotlin {
         implementation(project(path = ":modules:core:core-ui"))
         implementation(project(":modules:features:cache-datasource"))
         implementation(libs.kotlinx.coroutines.swing)
-        implementation(compose.desktop.currentOs)
-        implementation(libs.compose.desktop.common)
     }
 }
 

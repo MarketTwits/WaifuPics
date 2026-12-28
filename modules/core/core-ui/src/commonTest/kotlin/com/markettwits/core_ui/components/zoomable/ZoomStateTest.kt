@@ -24,6 +24,39 @@ class ZoomStateTest {
         setLayoutSize(Size(100f, 200f))
     }
 
+    @Test fun precisionWheelAccumulatesBeforeTheNextFrameAndKeepsPointerAnchor() = runTest {
+        val state = state()
+        val point = Offset(70f, 100f)
+        repeat(40) { state.applyWheelDelta(-.05f, point) }
+        val expected = kotlin.math.exp(.32f)
+        assertEquals(expected, state.scale, .0001f)
+        assertEquals(20f * (1f - expected), state.offsetX, .001f)
+        assertEquals(0f, state.offsetY)
+        repeat(40) { state.applyWheelDelta(.05f, point) }
+        assertEquals(1f, state.scale, .0001f)
+        assertEquals(0f, state.offsetX, .001f)
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
+    @Test fun wheelClampsZoomAndStopsAnInFlightAnimation() = runTest {
+        val state = state()
+        val point = Offset(70f, 130f)
+        val animation = launch(FrameClock()) { state.zoomOnDoubleTap(point) }
+        advanceTimeBy(66)
+        state.applyWheelDelta(-1f, point)
+        val manual = state.scale
+        animation.join()
+        assertEquals(manual, state.scale)
+        repeat(12) { state.applyWheelDelta(-4f, point) }
+        assertEquals(state.maxScale, state.scale)
+        state.applyWheelDelta(Float.NaN, point)
+        assertEquals(state.maxScale, state.scale)
+        repeat(12) { state.applyWheelDelta(4f, point) }
+        assertEquals(1f, state.scale)
+        assertEquals(0f, state.offsetX, .001f)
+        assertEquals(0f, state.offsetY, .001f)
+    }
+
     @Test fun animatesAllStagesAndCentersTheFinalFit() = runTest {
         val state = state()
         withContext(FrameClock()) {

@@ -5,8 +5,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
 internal val LightColorScheme = lightColorScheme(
-    primary = Pink,
-    onPrimary = Color(0xFF260809),
+    primary = Color(0xFFC12C45),
+    onPrimary = Color.White,
     primaryContainer = Color(0xFFFFE2E6),
     onPrimaryContainer = Color(0xFF71202D),
     inversePrimary = LightPink,

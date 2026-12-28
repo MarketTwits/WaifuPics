@@ -17,6 +17,26 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ThemeRevealTest {
+    @Test fun snapshotBudgetSkipsLargeDisplaysAndInvalidDimensions() {
+        assertTrue(canCaptureTheme(1080, 2400))
+        assertTrue(canCaptureTheme(2048, 2048))
+        assertFalse(canCaptureTheme(3840, 2160))
+        assertFalse(canCaptureTheme(Int.MAX_VALUE, Int.MAX_VALUE))
+        assertFalse(canCaptureTheme(0, 1080))
+    }
+
+    @Test fun windowOutsideBudgetChangesThemeWithoutCapturing() = runTest {
+        val state = ThemeRevealState(this)
+        state.captureEnabled = false
+        var captures = 0
+        var changes = 0
+        state.captureFrame = { captures++; null }
+        state.changeTheme(null) { changes++ }
+        assertEquals(0, captures)
+        assertEquals(1, changes)
+        assertFalse(state.isAnimating)
+    }
+
     @Test fun darkAreaGrowsOnEntryAndContractsOnExit() {
         val entering = listOf(0f, 0.25f, 0.5f, 0.75f, 1f).map { themeRevealMask(true, it) }
         val leaving = listOf(0f, 0.25f, 0.5f, 0.75f, 1f).map { themeRevealMask(false, it) }

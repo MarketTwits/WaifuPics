@@ -9,13 +9,15 @@ import coil3.memory.MemoryCache
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
-import coil3.util.DebugLogger
 
 actual fun coil3.PlatformContext.asyncImageLoader(): coil3.ImageLoader{
     return coil3.ImageLoader
         .Builder(this)
         .components {
+            add(com.markettwits.image_action.api.WebGalleryFetcher)
+            add(com.markettwits.image_action.api.OfflineImageFetcher)
             add(KtorNetworkFetcherFactory())
+            add(DimensionProbe)
             add(ImageProxyFallback())
         }
         .crossfade(true)
@@ -28,7 +30,6 @@ actual fun coil3.PlatformContext.asyncImageLoader(): coil3.ImageLoader{
                 .strongReferencesEnabled(true)
                 .build()
         }
-        .logger(DebugLogger())
         .build()
 }
 /** Keep original pixels on CORS-enabled hosts and keep the proxy for sources that need it. */
@@ -40,7 +41,7 @@ private class ImageProxyFallback : Interceptor {
             url.startsWith("https://wsrv.nl/")) return result
 
         val proxy = URLBuilder("https://wsrv.nl/").apply { parameters.append("url", url) }.buildString()
-        val request = chain.request.newBuilder().data(proxy).build()
+        val request = chain.request.newBuilder().data(proxy).diskCacheKey(proxy).build()
         return chain.withRequest(request).proceed()
     }
 }

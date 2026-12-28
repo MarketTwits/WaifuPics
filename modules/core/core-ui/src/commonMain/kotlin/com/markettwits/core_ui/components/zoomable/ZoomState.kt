@@ -39,6 +39,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 
 /**
@@ -182,6 +183,23 @@ class ZoomState(
             }
         }
         return willChange
+    }
+
+    // Precision devices can send several events before the next animation frame.
+    // Apply each delta immediately so later events start from the updated scale.
+    internal suspend fun applyWheelDelta(delta: Float, position: Offset) {
+        if (!delta.isFinite() || delta == 0f || !position.x.isFinite() || !position.y.isFinite()) return
+        val target = (scale * exp(-delta.coerceIn(-4f, 4f) * .16f)).coerceIn(1f, maxScale)
+        if (target == scale) return
+        stopMotion()
+        doubleTapStage = if (target == 1f) ImageZoomStage.Fit else ImageZoomStage.Gesture
+        val offset = calculateNewOffset(target, position, Offset.Zero)
+        val bounds = calculateNewBounds(target)
+        _offsetX.updateBounds(bounds.left, bounds.right)
+        _offsetY.updateBounds(bounds.top, bounds.bottom)
+        _offsetX.snapTo(offset.x)
+        _offsetY.snapTo(offset.y)
+        _scale.snapTo(target)
     }
 
     internal suspend fun applyGesture(

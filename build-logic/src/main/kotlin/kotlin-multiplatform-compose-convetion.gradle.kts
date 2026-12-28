@@ -1,15 +1,12 @@
-import extension.stabilityConfiguration
-import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
-
 plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.compose")
     id("kotlin-multiplatform-convention")
 }
 
-kotlin {
-    @OptIn(ExperimentalKotlinGradlePluginApi::class)
-    compilerOptions {
-        freeCompilerArgs.addAll(stabilityConfiguration())
+composeCompiler {
+    if (providers.gradleProperty("composeReports").orNull.toBoolean()) {
+        reportsDestination.set(layout.buildDirectory.dir("compose-reports"))
+        metricsDestination.set(layout.buildDirectory.dir("compose-reports"))
     }
 }

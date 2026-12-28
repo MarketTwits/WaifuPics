@@ -17,6 +17,7 @@ kotlin {
             api(libs.ktor.client.okhttp)
         }
         commonMain.dependencies {
+            implementation(project(":modules:core:image-action:core"))
             implementation(libs.compose.resources)
             api(libs.koin.compose)
             api(libs.compose.runtime)
@@ -24,6 +25,7 @@ kotlin {
             api(libs.compose.material3)
             api(libs.compose.material.icons.extended)
             api(libs.compose.ui)
+            implementation(libs.navigationevent.compose)
             api(libs.compose.ui.tooling.preview)
             api(libs.compose.lifecycle.viewmodel)
             api(libs.ktor.core)
@@ -36,6 +38,9 @@ kotlin {
         }
         jvmMain.dependencies {
             api(libs.ktor.client.okhttp)
+        }
+        webMain.dependencies {
+            implementation(libs.kotlinx.browser)
         }
         wasmJsMain.dependencies {
             api(libs.ktor.client.js)

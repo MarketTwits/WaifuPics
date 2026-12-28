@@ -3,6 +3,11 @@ package com.markettwits.core_ui.components.design
 import kotlin.test.*
 
 class ImageMetadataPresentationTest {
+    @Test fun tagCountMatchesReadableLabels() {
+        val tags = listOf("  #blue_sky ", "Blue sky", "#", "  ", "evening", "Evening")
+        assertEquals(listOf("blue sky", "evening"), imageTagLabels(tags))
+    }
+
     @Test fun paletteRejectsIncompleteColorsAndCopiesCanonicalHex() {
         val swatches = imagePaletteSwatches(listOf(emptyList(), listOf(1, 2), listOf(0, 128, 255),
             listOf(-1, 128, 999, 123), listOf(255, 255, 255)))
