@@ -18,16 +18,19 @@ internal class ImageLoaderJvm(private val downloader: OriginalImageDownloader) :
         val original = downloader.download(imageUrl)
         val destination = withContext(Dispatchers.Main) {
             saveDialog(original.exportName(metadata), original.extension)
-        } ?: return
+        } ?: throw kotlinx.coroutines.CancellationException("Save cancelled")
         withContext(Dispatchers.IO) {
             writeImage(destination, original.exportBytes(metadata))
         }
     }
 
-    suspend fun saveOriginals(urls: List<String>) {
+    override suspend fun saveImages(images: List<ImageExport>) =
+        saveOriginals(images.map { it.url }, images.map { it.metadata })
+
+    suspend fun saveOriginals(urls: List<String>, metadata: List<ImageExportMetadata> = emptyList()) {
         if (urls.isEmpty()) return
         if (urls.size == 1) {
-            saveToGallery(urls.single())
+            saveToGallery(urls.single(), metadata.singleOrNull())
             return
         }
         val destination = withContext(Dispatchers.Main) {
@@ -36,18 +39,20 @@ internal class ImageLoaderJvm(private val downloader: OriginalImageDownloader) :
                 fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
             }
             if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
-        } ?: return
+        } ?: throw kotlinx.coroutines.CancellationException("Save cancelled")
         withContext(Dispatchers.IO) {
             val folder = Files.createTempDirectory(destination.toPath(), "WaifuPics-").toFile()
             try {
-                urls.forEachIndexed { index, url ->
+                urls.prepareImages { index, url ->
                     val image = downloader.download(url)
-                    File(folder, "${index + 1}-${image.fileName}").writeBytes(image.bytes)
+                    val info = metadata.getOrNull(index)
+                    writeImage(File(folder, "${index + 1}-${image.exportName(info)}"), image.exportBytes(info))
                 }
             } catch (failure: Exception) {
                 folder.deleteRecursively()
                 throw failure
             }
+            Unit
         }
     }
 

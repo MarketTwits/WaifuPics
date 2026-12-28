@@ -1,5 +1,8 @@
 package com.markettwits.image_action.impl
 
+import com.markettwits.image_action.api.prepareImages
+import com.markettwits.image_action.api.ImageExport
+import com.markettwits.image_action.metadata.crc32
 import com.markettwits.image_action.api.ImageExportMetadata
 import com.markettwits.image_action.api.ImageIntentAction
 import com.markettwits.image_action.api.ImageLoader
@@ -40,20 +43,28 @@ internal class ImageLoaderWeb(private val downloader: OriginalImageDownloader) :
             ImageIntentAction.LinkShareResult.Copied
         else ImageIntentAction.LinkShareResult.Shared
 
-    override suspend fun shareImages(imagePaths: List<String>) {
-        if (imagePaths.isEmpty()) return
-        val originals = imagePaths.map { downloader.download(it) }
-        val files = originals.map { original ->
-            File(listOf(original.bytes.toTypedArray()).toJsArray(), original.fileName,
+    override suspend fun saveImages(images: List<ImageExport>) =
+        prepare(images.map { it.url }, images.map { it.metadata })
+
+    override suspend fun shareImages(imagePaths: List<String>) = prepare(imagePaths, emptyList())
+
+    private suspend fun prepare(urls: List<String>, metadata: List<ImageExportMetadata>) {
+        if (urls.isEmpty()) return
+        val entries = urls.prepareImages { index, url ->
+            val original = downloader.download(url)
+            val info = metadata.getOrNull(index)
+            val bytes = original.exportBytes(info)
+            val file = File(listOf(bytes.toTypedArray()).toJsArray(), original.exportName(info),
                 FilePropertyBag(type = original.mimeType))
+            ZipEntry(file.name, bytes.size, if (urls.size > 1) bytes.crc32() else 0, file)
         }
-        // Downloads also work when the browser cannot share files or the user activation expires.
-        if (shareFilesWithBrowser(files.toJsArray()).await<JsBoolean>().toBoolean()) return
-        if (files.size == 1) {
-            download(files.single(), files.single().name)
+        if (metadata.isEmpty() && shareFilesWithBrowser(entries.map { it.content }.toJsArray()).await<JsBoolean>().toBoolean()) return
+        if (entries.size == 1) {
+            download(entries.single().content, entries.single().name)
         } else {
-            val archive = zipOriginals(originals).toTypedArray()
-            download(Blob(listOf(archive).toJsArray(), BlobPropertyBag(type = "application/zip")), "WaifuPics.zip")
+            val parts = mutableListOf<Blob>()
+            writeZip(entries, { parts.add(Blob(listOf(it.toTypedArray()).toJsArray())) }, { parts.add(it) })
+            download(Blob(parts.toJsArray(), BlobPropertyBag(type = "application/zip")), "WaifuPics.zip")
         }
     }
 

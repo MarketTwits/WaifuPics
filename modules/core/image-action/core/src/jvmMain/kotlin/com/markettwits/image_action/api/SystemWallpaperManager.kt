@@ -48,7 +48,7 @@ object SystemWallpaperManager {
 
         companion object {
 
-            val INSTANCE: User32 = Native.loadLibrary(
+            val INSTANCE: User32 = Native.load(
                 "user32",
                 User32::class.java, W32APIOptions.DEFAULT_OPTIONS
             ) as User32

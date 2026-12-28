@@ -1,5 +1,12 @@
 package com.markettwits.image_action.impl
 
+import okio.FileSystem
+import okio.Path.Companion.toPath
+import okio.buffer
+import okio.use
+import com.markettwits.image_action.api.prepareImages
+import platform.Foundation.NSData
+import platform.Foundation.dataWithContentsOfFile
 import com.markettwits.image_action.api.ImageIntentAction
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
@@ -27,22 +34,33 @@ internal class ImageIntentActionIos(private val downloader: OriginalImageDownloa
 
     override suspend fun shareImages(imagePaths: List<String>) = withContext(Dispatchers.IO) {
         if (imagePaths.isEmpty()) return@withContext
-        val items = imagePaths.map { path ->
-            val original = downloader.download(path)
-            val bytes = original.bytes.asNSData()
-            val imageType = UTType.typeWithMIMEType(original.mimeType, conformingToType = UTTypeImage) ?: UTTypeImage
-            NSItemProvider().apply {
-                suggestedName = original.fileName
-                registerDataRepresentationForTypeIdentifier(
-                    imageType.identifier, NSItemProviderRepresentationVisibilityAll
-                ) { completion ->
-                    completion?.invoke(bytes, null)
-                    null
+        val directory = NSTemporaryDirectory().trimEnd('/') + "/WaifuPics-" + NSUUID().UUIDString
+        val files = NSFileManager.defaultManager
+        var presented = false
+        try {
+            check(files.createDirectoryAtPath(directory, true, null, null))
+            val items = imagePaths.prepareImages { index, path ->
+                val file = "$directory/$index"
+                val original = FileSystem.SYSTEM.sink(file.toPath()).buffer().use { downloader.copyOriginal(path, it) }
+                val type = UTType.typeWithMIMEType(original.mimeType, conformingToType = UTTypeImage) ?: UTTypeImage
+                NSItemProvider().apply {
+                    suggestedName = original.fileName
+                    registerDataRepresentationForTypeIdentifier(
+                        type.identifier, NSItemProviderRepresentationVisibilityAll
+                    ) { completion ->
+                        completion?.invoke(NSData.dataWithContentsOfFile(file), null)
+                        null
+                    }
                 }
             }
-        }
-        withContext(Dispatchers.Main) {
-            presentShare(UIActivityViewController(activityItems = items, applicationActivities = null))
+            withContext(Dispatchers.Main) {
+                val share = UIActivityViewController(activityItems = items, applicationActivities = null)
+                share.completionWithItemsHandler = { _, _, _, _ -> files.removeItemAtPath(directory, null) }
+                presentShare(share)
+                presented = true
+            }
+        } finally {
+            if (!presented) files.removeItemAtPath(directory, null)
         }
     }
 

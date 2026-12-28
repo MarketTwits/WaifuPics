@@ -1,5 +1,7 @@
 package com.markettwits.image_action.impl
 
+import com.markettwits.image_action.api.ImageExport
+import com.markettwits.image_action.api.prepareImages
 import com.markettwits.image_action.api.ImageExportMetadata
 import com.markettwits.image_action.api.ImageLoader
 import kotlinx.cinterop.BetaInteropApi
@@ -24,14 +26,26 @@ import kotlin.coroutines.resumeWithException
 
 internal class ImageLoaderIos(private val downloader: OriginalImageDownloader) : ImageLoader {
 
+    override suspend fun saveImages(images: List<ImageExport>) {
+        authorize()
+        images.prepareImages { _, image -> save(image.url, image.metadata) }
+    }
+
     override suspend fun saveToGallery(imageUrl: String, metadata: ImageExportMetadata?) {
+        authorize()
+        save(imageUrl, metadata)
+    }
+
+    private suspend fun authorize() {
         val authorization = suspendCancellableCoroutine { continuation ->
             PHPhotoLibrary.requestAuthorizationForAccessLevel(PHAccessLevelAddOnly) { status ->
                 continuation.resume(status)
             }
         }
         check(authorization == PHAuthorizationStatusAuthorized) { "Photos access was denied" }
+    }
 
+    private suspend fun save(imageUrl: String, metadata: ImageExportMetadata?) {
         val (fileName, data) = withContext(Dispatchers.IO) {
             val original = downloader.download(imageUrl)
             original.exportName(metadata) to original.exportBytes(metadata).asNSData()

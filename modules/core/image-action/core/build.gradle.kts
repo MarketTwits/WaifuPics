@@ -20,6 +20,7 @@ kotlin{
     }
 
     sourceSets.commonMain.dependencies {
+        implementation(project(":modules:core:paths"))
         implementation(libs.koin.core)
         implementation(libs.ktor.core)
         implementation(libs.coil.mp)

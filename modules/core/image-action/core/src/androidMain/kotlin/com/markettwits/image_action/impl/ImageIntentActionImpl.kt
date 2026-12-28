@@ -1,5 +1,8 @@
 package com.markettwits.image_action.impl
 
+import okio.buffer
+import okio.sink
+import com.markettwits.image_action.api.prepareImages
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -79,11 +82,13 @@ internal class ImageIntentActionImpl(
         val directory = File(cache, UUID.randomUUID().toString())
         var handedOff = false
         try {
-            val files = urls.mapIndexed { index, url ->
-                val original = downloader.download(url)
+            val files = urls.prepareImages { index, url ->
                 val album = File(directory, index.toString())
-                check(album.mkdirs()) { "Could not create the sharing directory" }
-                val file = File(album, original.fileName).apply { writeBytes(original.bytes) }
+                check(album.mkdirs() || album.isDirectory) { "Could not create the sharing directory" }
+                val pending = File(album, ".pending")
+                val original = pending.sink().buffer().use { downloader.copyOriginal(url, it) }
+                val file = File(album, original.fileName)
+                check(pending.renameTo(file))
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
                 uri to original.mimeType
             }

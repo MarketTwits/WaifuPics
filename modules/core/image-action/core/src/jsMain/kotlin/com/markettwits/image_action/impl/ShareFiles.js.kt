@@ -7,11 +7,9 @@ import kotlin.js.JsString
 import kotlin.js.Promise
 
 @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
-@Suppress("UNUSED_PARAMETER")
 internal actual fun shareFilesWithBrowser(files: JsArray<File>): Promise<JsBoolean> =
-    js("($SHARE_FILES_FUNCTION)(files)")
+    js("($SHARE_FILES_FUNCTION)")(files)
 
 @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
-@Suppress("UNUSED_PARAMETER")
 internal actual fun copyOrShareLinkWithBrowser(url: JsString): Promise<JsBoolean> =
-    js("($SHARE_LINK_FUNCTION)(url)")
+    js("($SHARE_LINK_FUNCTION)")(url)

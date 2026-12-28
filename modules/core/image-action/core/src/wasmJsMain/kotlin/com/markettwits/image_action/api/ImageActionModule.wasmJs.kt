@@ -8,8 +8,11 @@ import org.koin.dsl.binds
 import org.koin.dsl.module
 
 actual val imageActionModule: Module = module {
+    single { OfflineOriginals(get()) }
+    single { OriginalCache() }
+    single { OriginalImageDownloader(HttpClient(), get()) }
     single {
-        ImageLoaderWeb(OriginalImageDownloader(HttpClient()))
+        ImageLoaderWeb(get())
     } binds arrayOf(ImageLoader::class, ImageIntentAction.Mutable::class,
         ImageIntentAction.Action::class, ImageIntentAction.ShareImage::class)
 }

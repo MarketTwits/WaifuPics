@@ -38,7 +38,7 @@ internal class ImageLoaderImpl(
                 check(resolver.update(uri, publish, null, null) == 1) { "Could not publish image" }
             }
         } catch (failure: Exception) {
-            runCatching { resolver.delete(uri, null, null) }
+            runCatching { resolver.delete(uri, null, null) }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
         }
     }
