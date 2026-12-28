@@ -55,19 +55,19 @@ fun BottomImageInfo(
             overflow = TextOverflow.Ellipsis
         )
         if (!compact) imageData.artistName?.let { artist ->
-            Text(artist, color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f),
+            Text(artist, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp, lineHeight = 18.sp,
                 fontFamily = com.markettwits.theme.components.FontRubik.regular(),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(imageRatingLabel(imageData.ageRating),
-                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp, lineHeight = 18.sp,
                 fontFamily = com.markettwits.theme.components.FontRubik.regular())
-            loadedImage?.let { image ->
+            loadedImage?.takeIf { it.width > 0 && it.height > 0 }?.let { image ->
                 Text("${image.width} × ${image.height}",
-                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp, lineHeight = 18.sp,
                     fontFamily = com.markettwits.theme.components.FontRubik.regular())
             }
@@ -88,7 +88,7 @@ fun BottomImageInfo(
                 modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = infoDescription },
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.secondary,
                     disabledContentColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
                 )
             ) {

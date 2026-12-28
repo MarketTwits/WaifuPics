@@ -6,11 +6,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,23 +25,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
+import com.markettwits.core_ui.components.design.WaifuBackHandler
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import com.markettwits.core_ui.components.image.dismissImage
+import com.markettwits.core_ui.components.image.rememberImageDismissState
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
@@ -55,11 +51,9 @@ import com.markettwits.core_ui.components.zoomable.ScrollGesturePropagation
 import com.markettwits.core_ui.components.zoomable.rememberZoomState
 import com.markettwits.core_ui.components.zoomable.zoomable
 import com.markettwits.waifupics.random.components.image_state.suceess.AnimatedImageBackground
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import waifupics.modules.features.random.image.generated.resources.*
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -88,23 +82,17 @@ internal fun FullImageScreen(
     val painter = if (!transitionRunning && fullState is AsyncImagePainter.State.Success) fullPainter else preview
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    var returnJob by remember { mutableStateOf<Job?>(null) }
+    val swipe = rememberImageDismissState()
     var showControls by remember { mutableStateOf(true) }
     var closing by remember { mutableStateOf(false) }
     val dismiss by rememberUpdatedState(onDismiss)
     val isZoomed = zoomState.scale > 1.01f
-    val density = LocalDensity.current
-    val dismissThreshold = with(density) { 120.dp.toPx() }
-    val flingMinimumDistance = with(density) { 32.dp.toPx() }
-    val dismissVelocity = with(density) { 1200.dp.toPx() }
     val closeDescription = stringResource(Res.string.close_full_image)
     val resetDescription = stringResource(Res.string.reset_image_zoom)
     val zoomDescription = stringResource(if (isZoomed) Res.string.zoomed_image else Res.string.original_image_size)
     val close: () -> Unit = {
         if (isVisible && !closing) {
             closing = true
-            returnJob?.cancel()
             scope.launch {
                 if (isZoomed) zoomState.changeScale(1f, Offset.Zero, tween(160))
                 dismiss()
@@ -112,26 +100,16 @@ internal fun FullImageScreen(
         }
     }
     val canDismiss = isVisible && !closing && !transitionRunning && !isZoomed
-    val controlsVisible = showControls && isVisible && !closing && !transitionRunning && abs(dragOffset) < 1f
+    val controlsVisible = showControls && isVisible && !closing && !transitionRunning && !swipe.moving
     // Consume repeated Back presses until the return transition has disposed the viewer.
-    BackHandler(enabled = true, onBack = close)
+    WaifuBackHandler(enabled = true, onBack = close)
     LaunchedEffect(isVisible) { if (isVisible) focusRequester.requestFocus() }
     LaunchedEffect(painter, allowUpscaling) {
         val success = fullState as? AsyncImagePainter.State.Success
         zoomState.setContentSize(if (painter === fullPainter && success != null)
             Size(success.result.image.width.toFloat(), success.result.image.height.toFloat()) else preview.intrinsicSize, allowUpscaling)
     }
-    LaunchedEffect(isZoomed) {
-        if (isZoomed) { returnJob?.cancel(); dragOffset = 0f }
-    }
-    fun returnToCenter() {
-        returnJob?.cancel()
-        returnJob = scope.launch {
-            animate(dragOffset, 0f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 450f)) { value, _ ->
-                dragOffset = value
-            }
-        }
-    }
+    LaunchedEffect(isZoomed) { if (isZoomed) swipe.reset() }
 
     BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clipToBounds()
         .focusRequester(focusRequester).onPreviewKeyEvent {
@@ -143,39 +121,14 @@ internal fun FullImageScreen(
                     scope.launch { zoomState.changeScale(1f, Offset.Zero, tween(200)) }; true
                 })
         }, contentAlignment = Alignment.Center) {
-        val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-        val dragProgress = (abs(dragOffset) / (heightPx * 0.45f)).coerceIn(0f, 1f)
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - dragProgress * 0.7f }) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - swipe.progress * 0.7f }) {
             if (allowUpscaling) AnimatedImageBackground(preview, colorPalette,
-                animate = isVisible && !transitionRunning && !closing && dragOffset == 0f)
+                animate = isVisible && !transitionRunning && !closing && !swipe.moving)
         }
         // Keep one full-screen zoom viewport so scaling never changes its size or focal point.
         // Safe insets belong to the overlay controls, which are drawn above the artwork below.
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().pointerInput(canDismiss) {
-                if (!canDismiss) return@pointerInput
-                val velocity = VelocityTracker()
-                detectVerticalDragGestures(
-                    onDragStart = {
-                        returnJob?.cancel()
-                        velocity.resetTracking()
-                    },
-                    onVerticalDrag = { change, delta ->
-                        change.consume()
-                        velocity.addPosition(change.uptimeMillis, change.position)
-                        dragOffset += delta
-                    },
-                    onDragEnd = {
-                        if (shouldDismissHomeImage(dragOffset, velocity.calculateVelocity().y,
-                                dismissThreshold, flingMinimumDistance, dismissVelocity)) close()
-                        else returnToCenter()
-                    },
-                    onDragCancel = { if (!closing) returnToCenter() }
-                )
-            }.offset { IntOffset(0, dragOffset.roundToInt()) }.graphicsLayer {
-                scaleX = 1f - dragProgress * 0.12f
-                scaleY = 1f - dragProgress * 0.12f
-            }) {
+            Box(Modifier.fillMaxSize().dismissImage(swipe, canDismiss, close)) {
                 HomeSharedImage(painter, stringResource(Res.string.full_image), imageTransition,
                     Modifier.clipToBounds().zoomable(zoomState,
                         zoomEnabled = isVisible && !closing && !transitionRunning,
@@ -229,10 +182,6 @@ internal fun FullImageScreen(
         }
     }
 }
-
-internal fun shouldDismissHomeImage(offset: Float, velocity: Float, threshold: Float,
-    minimumFlingDistance: Float, minimumVelocity: Float): Boolean =
-    abs(offset) >= threshold || (abs(offset) >= minimumFlingDistance && abs(velocity) >= minimumVelocity && offset * velocity > 0)
 
 @Composable
 private fun FullImageButton(description: String, onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {

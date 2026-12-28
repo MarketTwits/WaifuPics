@@ -48,4 +48,12 @@
     <string name="add_favorite">Add to favorites</string>
     <string name="share_image">Share image</string>
     <string name="age_rating_filters">Age rating filters</string>
+    <string name="image_action_failed">Couldn’t complete the action. Check your connection and free space, then try again.</string>
+    <string name="share">Share</string>
+    <string name="favorite">Favorite</string>
+    <string name="favorited">Favorited</string>
+    <plurals name="feed_tag_count">
+        <item quantity="one">%1$d tag</item>
+        <item quantity="other">%1$d tags</item>
+    </plurals>
 </resources>

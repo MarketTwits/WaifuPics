@@ -15,11 +15,17 @@ internal class NekoServiceBase(
     private val client = httpClient.provide(false)
 
     override suspend fun randomImage(ageRating: List<String>, limit: Int): List<RandomImageItemCloud> {
-        val response = client.get(Endpoints.RANDOM_IMAGE) {
-            url {
-                parameters.append(Params.RATING, ageRating.joinToString(","))
-                parameters.append(Params.LIMIT, limit.toString())
+        val response = try {
+            client.get(Endpoints.RANDOM_IMAGE) {
+                url {
+                    parameters.append(Params.RATING, ageRating.joinToString(","))
+                    parameters.append(Params.LIMIT, limit.toString())
+                }
             }
+        } catch (failure: Error) {
+            // Ktor's JS and Wasm fetch engines wrap a network rejection in kotlin.Error.
+            if (failure.message != "Fail to fetch") throw failure
+            throw IllegalStateException("Could not load images. Check your connection.", failure)
         }
         return json.decodeFromString(response.body())
     }

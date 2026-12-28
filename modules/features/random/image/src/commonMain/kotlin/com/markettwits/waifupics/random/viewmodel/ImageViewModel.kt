@@ -12,6 +12,10 @@ import com.markettwits.waifupics.random.data.RandomImageRepository
 import com.markettwits.waifupics.random.model.RandomImageState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +24,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val FEED_TIMEOUT_MS = 20_000L
 
 interface ImageViewModel : StateCommunication.State<RandomImageState> {
     fun images(): StateFlow<List<RandomImageState>>
@@ -48,7 +55,8 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
         private val loadedImageCommunication: LoadedImageCommunication,
         private val repository: RandomImageRepository,
         private val shareImageAction: ImageIntentAction.ShareImage,
-        private val cache: ImageCacheRepository
+        private val cache: ImageCacheRepository,
+        private val libraryDispatcher: CoroutineDispatcher = Dispatchers.Default
     ) : ViewModel(), ImageViewModel {
         private val images = MutableStateFlow<List<RandomImageState>>(emptyList())
         private val currentIndex = MutableStateFlow(0)
@@ -71,9 +79,10 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
         init {
             viewModelScope.launch {
                 try {
-                    cache.observe().collect { list ->
-                        favorites.value = list.map { it.id }.toSet()
-                    }
+                    cache.observe()
+                        .map { images -> images.mapTo(HashSet(images.size)) { it.id } }
+                        .flowOn(libraryDispatcher)
+                        .collect { favorites.value = it }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -224,11 +233,16 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
             loadingError.value = null
             batchJob = viewModelScope.launch {
                 try {
-                    val batch = repository.fetchRandomImages(requestFilters, 10)
+                    // A lost connection can leave the transport pending after a Wi-Fi handover.
+                    // Keep the existing pages usable and offer retry without duplicating requests.
+                    val batch = withTimeoutOrNull(FEED_TIMEOUT_MS) {
+                        repository.fetchRandomImages(requestFilters, 10)
+                    } ?: error("Image request timed out")
                     // A cancelled source may still finish; old filters must not re-enter the feed.
                     if (requestGeneration != generation) return@launch
-                    val existingIds = images.value.filterIsInstance<RandomImageState.Success>()
-                        .map { it.id }.toSet()
+                    val existingIds = images.value.mapNotNullTo(mutableSetOf()) {
+                        (it as? RandomImageState.Success)?.id
+                    }
                     val additions = batch.distinctBy { it.id }.filter { it.id !in existingIds }
                     if (additions.isEmpty()) {
                         if (images.value.isEmpty()) requestedPage.value = null
@@ -238,12 +252,22 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
                         return@launch
                     }
                     val wasEmpty = images.value.isEmpty()
-                    images.value = images.value + additions
+                    val combined = images.value + additions
+                    // Rebase both pager and model on the same image when the history window moves.
+                    val drop = (combined.size - 100).coerceIn(0, currentIndex.value)
+                    if (drop > 0) {
+                        val target = requestedPage.value?.page ?: currentIndex.value
+                        val step = if (advance && currentIndex.value == requestedIndex) 1 else 0
+                        requestedPage.value = PagerNavigation(++navigationSequence, (target - drop + step).coerceAtLeast(0), true)
+                        currentIndex.value -= drop
+                        combined.take(drop).filterIsInstance<RandomImageState.Success>().forEach { loadedById.remove(it.id) }
+                    }
+                    images.value = combined.drop(drop)
                     if (wasEmpty) {
                         currentIndex.value = 0
                         if (requestedPage.value == null) navigateTo(0)
                     }
-                    else if (advance && currentIndex.value == requestedIndex) {
+                    else if (drop == 0 && advance && currentIndex.value == requestedIndex) {
                         navigateTo((requestedIndex + 1).coerceAtMost(images.value.lastIndex))
                     }
                     publishCurrentImage()
@@ -277,8 +301,9 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
         }
 
         override fun obtainImageState(id: Int, imageUrl: String, state: ImageState) {
-            val image = images.value.filterIsInstance<RandomImageState.Success>()
-                .firstOrNull { it.id == id && it.imageUrl == imageUrl } ?: return
+            val image = images.value.firstOrNull {
+                it is RandomImageState.Success && it.id == id && it.imageUrl == imageUrl
+            } as? RandomImageState.Success ?: return
             val normalized = if (state is ImageState.Success) {
                 if (state.id != id || state.networkUrl != imageUrl) return
                 state.copy(protected = image.imageData.ageRating in setOf("borderline", "explicit"))
@@ -293,7 +318,7 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
     }
 }
 
-data class PagerNavigation(val sequence: Long, val page: Int)
+data class PagerNavigation(val sequence: Long, val page: Int, val immediate: Boolean = false)
 
 interface RandomImageCommunication : StateCommunication.Mutable<RandomImageState> {
     class Base : StateCommunication.Abstract<RandomImageState>(RandomImageState.Initial),

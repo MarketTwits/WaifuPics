@@ -1,5 +1,6 @@
 package com.markettwits.waifupics.random.components
 
+import waifupics.modules.features.random.image.generated.resources.image_action_failed
 import androidx.compose.animation.*
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.tween
@@ -8,16 +9,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
+import com.markettwits.core_ui.components.design.LocalWaifuSnackbar
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.*
+import com.markettwits.core_ui.components.design.LocalDesktopShortcuts
+import com.markettwits.core_ui.components.image.DesktopArtworkState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -28,6 +31,8 @@ import com.markettwits.core_ui.components.design.WaifuImagePreparationDialog
 import com.markettwits.core_ui.components.design.WaifuImageShareSheet
 import com.markettwits.core_ui.components.image.LocalArtworkUpscaling
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -45,6 +50,7 @@ import com.markettwits.waifupics.random.components.image_state.full_screen.HomeI
 import com.markettwits.waifupics.random.components.vertical_panel.VerticalControlPanel
 import com.markettwits.waifupics.random.model.RandomImageState
 import com.markettwits.waifupics.random.viewmodel.ImageViewModel
+import com.markettwits.waifupics.random.viewmodel.PagerNavigation
 import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -60,11 +66,11 @@ import waifupics.modules.features.random.image.generated.resources.image_informa
 @Composable
 fun RandomImageScreen(
     randomImageViewModel: ImageViewModel = ApplicationViewModel(),
-    filterViewModel: AgeRatingFilterViewModel = ApplicationViewModel(),
     paddingValues: PaddingValues,
     showSupportingPane: Boolean = false,
     onViewerVisibilityChanged: (Boolean) -> Unit = {},
 ) {
+    val filterViewModel: AgeRatingFilterViewModel = ApplicationViewModel()
     val state by randomImageViewModel.state().collectAsState()
     val images by randomImageViewModel.images().collectAsState()
     val currentIndex by randomImageViewModel.currentIndex().collectAsState()
@@ -78,42 +84,30 @@ fun RandomImageScreen(
     var information by remember { mutableStateOf<ImageDetails?>(null) }
     var showShare by remember { mutableStateOf(false) }
     val fullscreenTransition = updateTransition(fullscreen?.isVisible == true, label = "Home image viewer")
-    val snackbar = remember { SnackbarHostState() }
+    val snackbar = LocalWaifuSnackbar.current
     WaifuImageLinkFeedback(randomImageViewModel.imageLinksCopied, snackbar)
     val pagerState = rememberPagerState(initialPage = currentIndex, pageCount = { max(images.size, 1) })
     val hasImages = images.isNotEmpty()
     val retryLabel = stringResource(Res.string.retry_loading)
+    val actionErrorLabel = stringResource(Res.string.image_action_failed)
     val feedErrorLabel = stringResource(Res.string.feed_load_failed)
     val reportViewer by rememberUpdatedState(onViewerVisibilityChanged)
-    LaunchedEffect(fullscreen != null) { reportViewer(fullscreen != null) }
+    val desktop = LocalDesktopShortcuts.current
+    val artwork = if (desktop) remember { DesktopArtworkState() } else null
+    var focusMode by remember { mutableStateOf(false) }
+    LaunchedEffect(fullscreen != null, focusMode) { reportViewer(fullscreen != null || focusMode) }
     DisposableEffect(Unit) { onDispose { reportViewer(false) } }
 
-    // Only explicit navigation commands drive the pager; swiping never feeds an animation back.
-    LaunchedEffect(requestedPage, hasImages) {
-        val request = requestedPage ?: return@LaunchedEffect
-        if (!hasImages || request.page !in images.indices) return@LaunchedEffect
-        try {
-            if (request.page == 0) pagerState.scrollToPage(request.page)
-            else pagerState.animateScrollToPage(request.page)
-        } catch (e: CancellationException) {
-            // A finger can interrupt an animation without cancelling this screen's effect.
-            currentCoroutineContext().ensureActive()
-            snapshotFlow { pagerState.isScrollInProgress }.first { !it }
-        }
-        randomImageViewModel.onNavigationCompleted(request, pagerState.settledPage)
-    }
-    LaunchedEffect(pagerState) {
-        snapshotFlow {
-            if (images.isNotEmpty() && requestedPage == null && !pagerState.isScrollInProgress)
-                pagerState.settledPage else null
-        }.collect { page ->
-            if (page != null) randomImageViewModel.onPageChanged(page)
-        }
-    }
-    LaunchedEffect(state, loadingError) {
+    FeedPagerEffects(randomImageViewModel, pagerState, requestedPage, hasImages)
+    val activeImage = images.getOrNull(currentIndex) as? RandomImageState.Success
+    LaunchedEffect(state, loadingError, activeImage?.id) {
+        val owner = activeImage?.id
         val error = state as? RandomImageState.Error
-        if (error != null && hasImages && snackbar.showSnackbar(if (error.message == loadingError) feedErrorLabel else error.message,
-                actionLabel = if (error.message == loadingError) retryLabel else null) == SnackbarResult.ActionPerformed) {
+        if (error != null && hasImages && snackbar.showSnackbar(if (error.message == loadingError) feedErrorLabel else actionErrorLabel,
+                actionLabel = if (error.message == loadingError) retryLabel else null) == SnackbarResult.ActionPerformed &&
+            !pagerState.isScrollInProgress && randomImageViewModel.requestedPage().value == null &&
+            (randomImageViewModel.images().value.getOrNull(pagerState.settledPage) as? RandomImageState.Success)?.id == owner &&
+            randomImageViewModel.loadingError().value == error.message) {
             randomImageViewModel.retryLoading()
         }
     }
@@ -126,10 +120,9 @@ fun RandomImageScreen(
                     it.imageUrl == information?.image?.imageUrl
             }) information = null
     }
-    val activeImage = images.getOrNull(currentIndex) as? RandomImageState.Success
-    val actionsReady = !pagerState.isScrollInProgress && requestedPage == null
+    val actionsReady = !isPreparingShare && !pagerState.isScrollInProgress && requestedPage == null
     val loadedImage = (imageState as? ImageState.Success)?.takeIf {
-        it.id == activeImage?.id && it.networkUrl == activeImage?.imageUrl
+        it.id == activeImage?.id && it.networkUrl == activeImage.imageUrl
     }
     val openInfo: () -> Unit = { activeImage?.let { information = ImageDetails(it, loadedImage) } }
     val openShare: () -> Unit = { if (loadedImage != null && actionsReady) showShare = true }
@@ -146,8 +139,71 @@ fun RandomImageScreen(
                 if (closed && fullscreen?.isVisible == false) fullscreen = null
             }
         }
+        val feed: @Composable (onDetails: () -> Unit) -> Unit = { onDetails ->
+            if (!hasImages) {
+                when (state) {
+                    is RandomImageState.Error -> ImageFuckup(randomImageViewModel::retryLoading)
+                    else -> ImageLoading()
+                }
+            } else {
+                VerticalPager(
+                    state = pagerState,
+                    key = { page -> (images.getOrNull(page) as? RandomImageState.Success)?.id ?: page },
+                    modifier = Modifier.fillMaxSize(),
+                    userScrollEnabled = fullscreen == null && information == null,
+                    pageSpacing = 0.dp,
+                    beyondViewportPageCount = 1
+                ) { page ->
+                    val image = images.getOrNull(page) as? RandomImageState.Success
+                    if (image != null) {
+                        with(this@SharedTransitionLayout) {
+                            ImageCardContent(
+                                image = image,
+                                desktopArtwork = artwork,
+                                onDetails = {
+                                    if (actionsReady && page == pagerState.settledPage && image.id == activeImage?.id) onDetails()
+                                },
+                                focusMode = focusMode,
+                                active = pagerState.currentPage == page,
+                                showSupportingPane = showSupportingPane,
+                                animateBackground = page == pagerState.currentPage &&
+                                    !pagerState.isScrollInProgress && fullscreen == null && information == null,
+                                sharedKey = "image_${image.id}",
+                                fullscreenTransition = fullscreenTransition,
+                                isFullscreenImage = fullscreen?.key == "image_${image.id}",
+                                onChangeImageState = {
+                                    randomImageViewModel.obtainImageState(image.id, image.imageUrl, it)
+                                },
+                                onDoubleTapFavorite = {
+                                    fullscreen == null && actionsReady && page == pagerState.settledPage &&
+                                        randomImageViewModel.onDoubleTapFavorite(image.id)
+                                },
+                                onOpenFullScreen = { painter ->
+                                    if (fullscreen == null && actionsReady && page == pagerState.settledPage) {
+                                        if (desktop) focusMode = !focusMode
+                                        else fullscreen = FullscreenData(image, painter, true)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (artwork != null) {
+                val visible = images.getOrNull(pagerState.currentPage) as? RandomImageState.Success
+                val visibleLoaded = loadedImage?.takeIf { it.id == visible?.id && it.networkUrl == visible.imageUrl }
+                DesktopFeed(artwork, randomImageViewModel, filterViewModel, pagerState, visible, visibleLoaded,
+                    actionsReady, visible?.id in favorites, loadingNext, focusMode, onFocusMode = { focusMode = it },
+                    wide = showSupportingPane,
+                    modal = showShare || information != null || isPreparingShare,
+                    onShare = openShare, onInfo = openInfo, content = feed)
+                AgeRatingFilter(viewModel = filterViewModel)
+                information?.let { ImageInformationSheet(it.image, it.loadedImage) { information = null } }
+            } else BoxWithConstraints(Modifier.fillMaxSize()) {
+                val density = LocalDensity.current
+                var captionHeight by remember(density) { mutableStateOf(140.dp) }
                 val compactControls = !showSupportingPane && maxHeight - paddingValues.calculateTopPadding() -
                     paddingValues.calculateBottomPadding() < 420.dp
                 val contentFrame = if (showSupportingPane) {
@@ -166,51 +222,9 @@ fun RandomImageScreen(
                         else -> Modifier
                     }
                     Box(Modifier.weight(1f).fillMaxHeight()
-                        .then(if (compactControls) Modifier.padding(bottom = 58.dp) else Modifier)
+                        .then(if (compactControls) Modifier.padding(bottom = 68.dp) else Modifier)
                         .then(stage), contentAlignment = Alignment.Center) {
-                        if (!hasImages) {
-                            when (state) {
-                                is RandomImageState.Error -> ImageFuckup(randomImageViewModel::retryLoading)
-                                else -> ImageLoading()
-                            }
-                        } else {
-                            VerticalPager(
-                                state = pagerState,
-                                key = { page -> (images.getOrNull(page) as? RandomImageState.Success)?.id ?: page },
-                                modifier = Modifier.fillMaxSize(),
-                                userScrollEnabled = fullscreen == null && information == null,
-                                pageSpacing = 0.dp,
-                                beyondViewportPageCount = 1
-                            ) { page ->
-                                val image = images.getOrNull(page) as? RandomImageState.Success
-                                if (image != null) {
-                                    with(this@SharedTransitionLayout) {
-                                        ImageCardContent(
-                                            imageUrl = image.imageUrl,
-                                            id = image.id,
-                                            colorPalette = image.colorPalette,
-                                            showSupportingPane = showSupportingPane,
-                                            animateBackground = page == pagerState.currentPage &&
-                                                !pagerState.isScrollInProgress && fullscreen == null && information == null,
-                                            sharedKey = "image_${image.id}",
-                                            fullscreenTransition = fullscreenTransition,
-                                            isFullscreenImage = fullscreen?.key == "image_${image.id}",
-                                            onChangeImageState = {
-                                                randomImageViewModel.obtainImageState(image.id, image.imageUrl, it)
-                                            },
-                                            onDoubleTapFavorite = {
-                                                fullscreen == null && actionsReady && page == pagerState.settledPage &&
-                                                    randomImageViewModel.onDoubleTapFavorite(image.id)
-                                            },
-                                            onOpenFullScreen = { painter ->
-                                                if (fullscreen == null && actionsReady && page == pagerState.settledPage)
-                                                    fullscreen = FullscreenData(image, painter, true)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        feed(openInfo)
                     }
                     if (showSupportingPane) FeedSupportingPane(
                         image = activeImage,
@@ -221,6 +235,8 @@ fun RandomImageScreen(
                         onInfo = openInfo,
                         onFavorite = randomImageViewModel::onClickAddToFavorite,
                         onShare = openShare,
+                        onShareImage = randomImageViewModel::onClickShareImage,
+                        onShareLink = randomImageViewModel::onClickShareLink,
                         onNext = randomImageViewModel::fetchRandomImage,
                         onFilter = filterViewModel::toggle,
                         modifier = Modifier.width(272.dp).fillMaxHeight()
@@ -232,9 +248,15 @@ fun RandomImageScreen(
                         visible = { !it }, modifier = Modifier.align(Alignment.BottomCenter),
                         enter = fadeIn(tween(200)), exit = fadeOut(tween(140))
                     ) {
-                        Box(Modifier.fillMaxWidth().height(if (compactControls) 80.dp else 260.dp)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent,
-                                MaterialTheme.colorScheme.background.copy(alpha = 0.94f)))))
+                        // Start fading above the caption even when large type wraps the metadata.
+                        val background = MaterialTheme.colorScheme.background
+                        val height = if (compactControls) 80.dp
+                            else captionHeight + paddingValues.calculateBottomPadding() + 96.dp
+                        val fade = if (compactControls) 0.9f else 96.dp / height
+                        Box(Modifier.fillMaxWidth().height(height).background(Brush.verticalGradient(
+                            0f to Color.Transparent, fade to background.copy(alpha = 0.88f),
+                            1f to background.copy(alpha = 0.96f)
+                        )))
                     }
                 }
 
@@ -248,7 +270,9 @@ fun RandomImageScreen(
                                 if (!compactControls) activeImage?.let { image ->
                                     BottomImageInfo(
                                         modifier = Modifier.align(Alignment.BottomStart).widthIn(max = 440.dp)
-                                            .fillMaxWidth().padding(start = 20.dp, end = 88.dp, bottom = 20.dp),
+                                            .fillMaxWidth()
+                                            .onSizeChanged { captionHeight = with(density) { it.height.toDp() } }
+                                            .padding(start = 20.dp, end = 92.dp, bottom = 20.dp),
                                         imageData = image.imageData,
                                         colorPalette = image.colorPalette,
                                         loadedImage = loadedImage,
@@ -316,8 +340,6 @@ fun RandomImageScreen(
                     onDismiss = { fullscreen = data.copy(isVisible = false) }
                 )
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter)
-                .widthIn(max = 560.dp).padding(top = if (showSupportingPane && fullscreen == null) 16.dp else 68.dp))
             if (showShare) WaifuImageShareSheet(
                 onDismiss = { showShare = false },
                 onShareImage = randomImageViewModel::onClickShareImage,
@@ -332,3 +354,36 @@ private data class FullscreenData(val image: RandomImageState.Success, val paint
     val key: String get() = "image_${image.id}"
 }
 private data class ImageDetails(val image: RandomImageState.Success, val loadedImage: ImageState.Success?)
+
+@Composable
+private fun FeedPagerEffects(
+    model: ImageViewModel,
+    pagerState: PagerState,
+    request: PagerNavigation?,
+    hasImages: Boolean,
+) {
+    val currentRequest by rememberUpdatedState(request)
+    val currentHasImages by rememberUpdatedState(hasImages)
+    // Only explicit navigation commands drive the pager; swiping never feeds an animation back.
+    LaunchedEffect(pagerState, model, request, hasImages) {
+        if (request == null) return@LaunchedEffect
+        if (!hasImages || request.page !in 0 until pagerState.pageCount) return@LaunchedEffect
+        try {
+            if (request.immediate || request.page == 0) pagerState.scrollToPage(request.page)
+            else pagerState.animateScrollToPage(request.page)
+        } catch (e: CancellationException) {
+            // A finger can interrupt an animation without cancelling this screen's effect.
+            currentCoroutineContext().ensureActive()
+            snapshotFlow { pagerState.isScrollInProgress }.first { !it }
+        }
+        model.onNavigationCompleted(request, pagerState.settledPage)
+    }
+    LaunchedEffect(pagerState, model) {
+        snapshotFlow {
+            if (currentHasImages && currentRequest == null && !pagerState.isScrollInProgress)
+                pagerState.settledPage else null
+        }.collect { page ->
+            if (page != null) model.onPageChanged(page)
+        }
+    }
+}

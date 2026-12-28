@@ -2,7 +2,7 @@ package com.markettwits.waifupics.random
 
 import androidx.compose.ui.geometry.Size
 import com.markettwits.core_ui.components.image.fitArtworkSize
-import com.markettwits.waifupics.random.components.image_state.full_screen.shouldDismissHomeImage
+import com.markettwits.core_ui.components.image.shouldDismissImage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -48,5 +48,5 @@ class HomeImageViewerTest {
         assertTrue(dismiss(-40f, -1300f))
     }
 
-    private fun dismiss(offset: Float, velocity: Float) = shouldDismissHomeImage(offset, velocity, 120f, 32f, 1200f)
+    private fun dismiss(offset: Float, velocity: Float) = shouldDismissImage(offset, velocity, 120f, 32f, 1200f)
 }

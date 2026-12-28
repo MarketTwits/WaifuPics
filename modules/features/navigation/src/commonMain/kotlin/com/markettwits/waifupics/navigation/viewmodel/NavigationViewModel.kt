@@ -1,26 +1,33 @@
 package com.markettwits.waifupics.navigation.viewmodel
 
 import androidx.lifecycle.ViewModel
-import com.markettwits.async.AsyncViewModel
+import androidx.lifecycle.viewModelScope
 import com.markettwits.waifupics.settings.WaifuPicsAppSettings
 import com.markettwits.waifupics.settings.params.ColorTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 interface NavigationViewModel {
+    val themeWriteFailed: StateFlow<Boolean>
+    fun setTheme(theme: ColorTheme)
 
-    fun onClickChangeTheme(isDarkTheme: Boolean)
+    class Base(private val settings: WaifuPicsAppSettings) : NavigationViewModel, ViewModel() {
+        private val failed = MutableStateFlow(false)
+        override val themeWriteFailed = failed.asStateFlow()
 
-    class Base(
-        private val settings: WaifuPicsAppSettings,
-        private val runAsync: AsyncViewModel<Unit>,
-    ) : NavigationViewModel, ViewModel() {
-
-        override fun onClickChangeTheme(isDarkTheme: Boolean) {
-            runAsync.handleAsyncSingle {
-                val currentSettings = settings.settings()
-                if (isDarkTheme)
-                    settings.updateSettings(currentSettings.copy(ColorTheme.LightTheme))
-                else
-                    settings.updateSettings(currentSettings.copy(ColorTheme.DarkTheme))
+        override fun setTheme(theme: ColorTheme) {
+            viewModelScope.launch {
+                failed.value = false
+                try {
+                    settings.updateSettings { it.copy(theme = theme) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed.value = true
+                }
             }
         }
     }

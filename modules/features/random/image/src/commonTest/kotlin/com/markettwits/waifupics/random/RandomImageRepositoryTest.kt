@@ -19,7 +19,7 @@ class RandomImageRepositoryTest {
         object : NekoService {
             override suspend fun randomImage(ageRating: List<String>, limit: Int): List<RandomImageItemCloud> = throw error
             override suspend fun report(id: Int) = Unit
-        }, RandomImageMapperCloud(), handler, FakeCache()
+        }, RandomImageMapperCloud(), FakeCache()
     )
 
     @Test

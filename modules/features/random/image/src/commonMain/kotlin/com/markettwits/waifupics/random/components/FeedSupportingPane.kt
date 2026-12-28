@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.markettwits.core_ui.components.design.WaifuActionButton
 import com.markettwits.core_ui.components.design.WaifuActionStyle
+import com.markettwits.core_ui.components.design.WaifuShareAnchor
 import com.markettwits.waifupics.random.components.bottom_info.BottomImageInfo
 import com.markettwits.waifupics.random.components.image_state.ImageState
 import com.markettwits.waifupics.random.model.RandomImageState
@@ -39,6 +40,8 @@ internal fun FeedSupportingPane(
     onInfo: () -> Unit,
     onFavorite: () -> Unit,
     onShare: () -> Unit,
+    onShareImage: () -> Unit,
+    onShareLink: () -> Unit,
     onNext: () -> Unit,
     onFilter: () -> Unit,
     modifier: Modifier = Modifier,
@@ -66,8 +69,11 @@ internal fun FeedSupportingPane(
             WaifuActionButton(stringResource(if (isFavorite) Res.string.remove_favorite else Res.string.add_favorite),
                 onFavorite, Modifier.fillMaxWidth(), if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                 enabled = actionsReady && loadedImage != null)
-            WaifuActionButton(stringResource(Res.string.share_image), onShare, Modifier.fillMaxWidth(), Icons.Outlined.Share,
-                enabled = actionsReady && loadedImage != null)
+            val canShare = actionsReady && loadedImage != null
+            WaifuShareAnchor(canShare, onShare, onShareImage, onShareLink) { anchor, click, _ ->
+                WaifuActionButton(stringResource(Res.string.share_image), click, anchor.fillMaxWidth(),
+                    Icons.Outlined.Share, enabled = canShare)
+            }
             WaifuActionButton(stringResource(Res.string.age_rating_filters), onFilter, Modifier.fillMaxWidth(),
                 Icons.Outlined.FilterList, style = WaifuActionStyle.Outlined)
         }

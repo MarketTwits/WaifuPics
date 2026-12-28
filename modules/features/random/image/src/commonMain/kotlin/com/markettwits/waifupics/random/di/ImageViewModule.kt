@@ -10,8 +10,6 @@ import com.markettwits.waifupics.random.report.api.reportImageModule
 import com.markettwits.waifupics.random.viewmodel.ImageViewModel
 import com.markettwits.waifupics.random.viewmodel.LoadedImageCommunication
 import com.markettwits.waifupics.random.viewmodel.RandomImageCommunication
-import com.markettwits.waifupics.result.HandleNetworkResult
-import com.markettwits.waifupics.result.NetworkExceptionMapper
 import org.koin.dsl.module
 
 val randomImageModule = module {
@@ -28,9 +26,6 @@ val randomImageModule = module {
             repository = RandomImageRepository.Base(
                 service = get(),
                 imageMapperCloud = RandomImageMapperCloud(),
-                handleNetwork = HandleNetworkResult.Base(
-                    NetworkExceptionMapper()
-                ),
                 cache = get(),
             ),
             shareImageAction = get(),
