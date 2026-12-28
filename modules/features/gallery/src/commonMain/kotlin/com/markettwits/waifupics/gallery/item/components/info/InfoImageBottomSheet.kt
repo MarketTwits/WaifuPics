@@ -11,7 +11,8 @@ import waifupics.modules.features.gallery.generated.resources.image_information
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InfoImageBottomSheet(
-    onShare: () -> Unit, onSave: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier
+    onShare: () -> Unit, onSave: () -> Unit, onAlbums: () -> Unit,
+    onOpenAlbum: (String) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier
 ) {
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     WaifuSheet(title = stringResource(Res.string.image_information), modifier = modifier,
@@ -19,19 +20,16 @@ internal fun InfoImageBottomSheet(
             onDismiss()
             pendingAction?.invoke()
         }) { dismissSheet ->
+        fun afterClose(action: () -> Unit) {
+            if (pendingAction != null) return
+            pendingAction = action
+            dismissSheet()
+        }
         InfoImageContent(
-            onShare = {
-                if (pendingAction == null) {
-                    pendingAction = onShare
-                    dismissSheet()
-                }
-            },
-            onSave = {
-                if (pendingAction == null) {
-                    pendingAction = onSave
-                    dismissSheet()
-                }
-            }
+            onShare = { afterClose(onShare) },
+            onSave = { afterClose(onSave) },
+            onAlbums = { afterClose(onAlbums) },
+            onOpenAlbum = { key -> afterClose { onOpenAlbum(key) } }
         )
     }
 }

@@ -3,15 +3,18 @@ package com.markettwits.waifupics.gallery.items.model
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.math.roundToInt
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
 internal data class GallerySection(val date: LocalDate?, val images: List<ImageFavoriteUi.Base>) {
-    val key: String get() = date?.toString() ?: "undated"
+    val key: String = date?.toString() ?: "undated"
+
+    fun selectedCount(ids: Set<Int>): Int = if (ids.isEmpty()) 0 else images.count { it.id in ids }
 }
 
 internal fun gallerySections(images: List<ImageFavoriteUi>, zone: TimeZone, byMonth: Boolean = false): List<GallerySection> =
-    images.filterIsInstance<ImageFavoriteUi.Base>().groupBy { image ->
+    images.asSequence().filterIsInstance<ImageFavoriteUi.Base>().groupBy { image ->
         image.savedDate(zone)?.let { if (byMonth) LocalDate(it.year, it.month.ordinal + 1, 1) else it }
     }
         .entries.sortedWith(compareByDescending { it.key })
@@ -25,8 +28,19 @@ private fun ImageFavoriteUi.savedDate(zone: TimeZone): LocalDate? {
     return runCatching { LocalDate(parts[2].toInt(), parts[1].toInt(), parts[0].toInt()) }.getOrNull()
 }
 
-internal data class GalleryScrollRow(val firstItem: Int, val offset: Int, val section: GallerySection,
-    val height: Int, val photoIds: List<Int> = emptyList(), val justified: GalleryJustifiedRow? = null)
+// Keep a slice of the existing section instead of allocating a list of boxed IDs for every row.
+internal class GalleryScrollRow(
+    val firstItem: Int, val offset: Int, val section: GallerySection, val height: Int,
+    private val gridStart: Int = -1, private val gridCount: Int = 0, val justified: GalleryJustifiedRow? = null
+) {
+    fun photoId(column: Int): Int? = when {
+        justified != null -> justified.cells.getOrNull(column)?.image?.id
+        column in 0 until gridCount -> section.images[gridStart + column].id
+        else -> null
+    }
+}
+
+internal data class GalleryAnchor(val id: Int, val viewportY: Int, val fraction: Float = 0f)
 internal data class GalleryScrollTarget(val item: Int, val offset: Int)
 
 /** Uses the same header, cell and spacing geometry as the grid, including incomplete day rows. */
@@ -48,50 +62,66 @@ internal class GalleryScrollGeometry(
     init {
         require(columns > 0 && headerHeight > 0 && photoHeight > 0)
         val list = mutableListOf<GalleryScrollRow>()
-        val mapping = mutableListOf<Int>()
+        val mapping = IntArray(sections.sumOf { section ->
+            1 + (justifiedRows?.getValue(section.key)?.size ?: section.images.size)
+        })
         var offset = 0
         var item = 0
         sections.forEach { section ->
             list.add(GalleryScrollRow(item++, offset, section, headerHeight))
-            mapping.add(list.lastIndex)
+            mapping[item - 1] = list.lastIndex
             offset += headerHeight + spacing
             if (justifiedRows != null) {
                 justifiedRows.getValue(section.key).forEach { row ->
-                    list.add(GalleryScrollRow(item, offset, section, row.height, row.cells.map { it.image.id }, row))
-                    mapping.add(list.lastIndex)
+                    list.add(GalleryScrollRow(item, offset, section, row.height, justified = row))
+                    mapping[item] = list.lastIndex
                     row.cells.forEach { photoItems[it.image.id] = item }
                     item++
                     offset += row.height + spacing
                 }
             } else {
-                section.images.chunked(columns).forEach { row ->
-                    list.add(GalleryScrollRow(item, offset, section, photoHeight, row.map { it.id }))
-                    repeat(row.size) { index ->
-                        mapping.add(list.lastIndex)
-                        photoItems[row[index].id] = item + index
+                for (start in section.images.indices step columns) {
+                    val count = minOf(columns, section.images.size - start)
+                    repeat(count) { index ->
+                        val id = section.images[start + index].id
+                        mapping[item + index] = list.size
+                        photoItems[id] = item + index
                     }
-                    item += row.size
+                    list.add(GalleryScrollRow(item, offset, section, photoHeight, start, count))
+                    item += count
                     offset += photoHeight + spacing
                 }
             }
         }
         rows = list
-        itemToRow = mapping.toIntArray()
+        itemToRow = mapping
         maxOffset = (topPadding + offset - (if (list.isEmpty()) 0 else spacing) + bottomPadding - viewportHeight)
             .coerceAtLeast(0)
     }
 
     fun itemForPhoto(id: Int): Int? = photoItems[id]
 
-    fun firstPhotoInItem(item: Int): Int? = rowForItem(item)?.photoIds?.firstOrNull()
+    fun target(anchor: GalleryAnchor): GalleryScrollTarget? {
+        val item = itemForPhoto(anchor.id) ?: return null
+        val row = rows[itemToRow[item]]
+        return GalleryScrollTarget(row.firstItem, (row.height * anchor.fraction).roundToInt() - anchor.viewportY)
+    }
+
+    // Pinches can land in a gutter. Only taps require a precise hit.
+    fun nearestPhoto(item: Int, x: Float): Int? {
+        val row = rowForItem(item) ?: return null
+        return row.justified?.cells?.minByOrNull { maxOf(0f, it.left - x, x - it.left - it.width) }?.image?.id
+            ?: row.photoId(item - row.firstItem)
+    }
+
+    fun firstPhotoInItem(item: Int): Int? = rowForItem(item)?.photoId(0)
 
     fun photoAt(item: Int, x: Float, y: Float): Int? = rowForItem(item)?.justified?.photoAt(x, y)
 
     private fun rowForItem(item: Int): GalleryScrollRow? =
         if (rows.isEmpty()) null else rows[itemToRow[item.coerceIn(itemToRow.indices)]]
 
-    fun sectionOfItem(item: Int): GallerySection? =
-        if (rows.isEmpty()) null else rows[itemToRow[item.coerceIn(itemToRow.indices)]].section
+    fun sectionOfItem(item: Int): GallerySection? = rowForItem(item)?.section
 
     fun offsetOf(item: Int, itemOffset: Int): Int =
         if (rows.isEmpty()) 0 else (rows[itemToRow[item.coerceIn(itemToRow.indices)]].offset + itemOffset)

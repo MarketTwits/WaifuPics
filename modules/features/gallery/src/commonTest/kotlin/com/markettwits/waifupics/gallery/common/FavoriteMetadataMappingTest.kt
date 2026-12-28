@@ -21,4 +21,13 @@ class FavoriteMetadataMappingTest {
         assertNull(image.metadata)
         assertEquals("image-1", image.imageUrl)
     }
+
+    @Test fun batchMappingKeepsDatesAndOrderAcrossDayBoundariesAndTies() {
+        val mapper = FavoriteImageCacheToUiMapper.Base()
+        val photos = listOf(0L, 1L, 86_400_000L, 86_400_000L, 172_800_000L, 0L).mapIndexed { i, time ->
+            ImageFavoriteCache(i, "image-$i", 300, 400, time, i % 2 == 0)
+        }
+        assertEquals(photos.map(mapper::map), mapper.mapAll(photos))
+        assertTrue(mapper.mapAll(emptyList()).isEmpty())
+    }
 }

@@ -3,23 +3,26 @@ package com.markettwits.waifupics.gallery.items.components
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.markettwits.theme.components.WaifuSpacing
 import com.markettwits.waifupics.gallery.items.model.GallerySelectionRange
+import com.markettwits.waifupics.gallery.items.model.RangeStart
+import com.markettwits.waifupics.gallery.items.model.rangeStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-private fun LazyGridState.photoAt(point: Offset, horizontalInset: Float, clampToContent: Boolean = false, obscuredTop: Float = 0f,
+internal fun LazyGridState.photoAt(point: Offset, horizontalInset: Float, clampToContent: Boolean = false, obscuredTop: Float = 0f,
     rowPhotoAt: ((Int, Float, Float) -> Int?)? = null): Int? {
     val info = layoutInfo
     val bottom = (info.viewportSize.height - info.afterContentPadding - 1).coerceAtLeast(1).toFloat()
@@ -41,7 +44,27 @@ private fun LazyGridState.photoAt(point: Offset, horizontalInset: Float, clampTo
     else item.key.toString().removePrefix("photo-").toIntOrNull()
 }
 
-/** Each range gesture requires a long press; ordinary swipes scroll even in selection mode. */
+private suspend fun AwaitPointerEventScope.awaitRangeStart(
+    down: PointerInputChange, selecting: Boolean
+): PointerInputChange? {
+    var last = down
+    // Decide once before the grid handles movement. A tap still belongs to the thumbnail.
+    val claimed = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        var direction = RangeStart.Pending
+        while (direction == RangeStart.Pending) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.singleOrNull() ?: return@withTimeoutOrNull false
+            if (change.id != down.id || !change.pressed || change.isConsumed) return@withTimeoutOrNull false
+            last = change
+            val distance = change.position - down.position
+            direction = rangeStart(distance.x, distance.y, viewConfiguration.touchSlop, selecting)
+        }
+        direction == RangeStart.Select
+    }
+    // A timeout on a stationary finger activates the original long-press gesture.
+    return if (claimed == false) null else last
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Modifier.gallerySelectionGesture(
@@ -76,19 +99,15 @@ internal fun Modifier.gallerySelectionGesture(
             }
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (down.isConsumed) return@awaitEachGesture
+                if (down.isConsumed || down.type == androidx.compose.ui.input.pointer.PointerType.Mouse) return@awaitEachGesture
                 val anchor = photoAt(down.position) ?: return@awaitEachGesture
                 val startedInSelectionMode = currentMode
-                val baseline = currentSelection.toSet()
-                // Finish the down event before waiting on Main: the image consumes its
-                // down there, which would otherwise cancel long press immediately.
-                // Before long press succeeds, leave movement to LazyVerticalGrid. Its
-                // consumed scroll cancels this wait without changing the selection.
+                val baseline = currentSelection
                 awaitPointerEvent(PointerEventPass.Final)
-                val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                val press = awaitRangeStart(down, startedInSelectionMode) ?: return@awaitEachGesture
                 var position = press.position
                 press.consume()
-                val range = GallerySelectionRange(currentIds.toList(), baseline, anchor,
+                val range = GallerySelectionRange(currentIds, baseline, anchor,
                     selecting = !startedInSelectionMode || anchor !in baseline)
                 var lastId: Int? = null
                 fun update(id: Int?) {
@@ -125,7 +144,10 @@ internal fun Modifier.gallerySelectionGesture(
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.count { it.pressed } > 1) break
+                        if (event.changes.size > 1) {
+                            changeSelection(baseline)
+                            break
+                        }
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         position = change.position
                         update(photoAt(position, clampToContent = true))

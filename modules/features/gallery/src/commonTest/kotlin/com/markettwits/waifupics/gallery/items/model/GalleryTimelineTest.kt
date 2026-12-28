@@ -34,6 +34,24 @@ class GalleryTimelineTest {
         assertEquals(2, sections.last().images.size)
     }
 
+    @Test fun largeCollectionsKeepEveryPhotoReachableAtBothDensities() {
+        for (size in listOf(1000, 5000, 10000)) {
+            val photos = List(size) { photo(it, date = "01.01.2026") }
+            val groups = gallerySections(photos, TimeZone.UTC)
+            for (columns in listOf(2, 6)) {
+                val layout = GalleryScrollGeometry(groups, columns, 48, 100, 8, 8, 16, 720)
+                assertEquals(size, layout.itemForPhoto(size - 1))
+                assertEquals(1, layout.itemForPhoto(0))
+                assertNull(layout.firstPhotoInItem(0))
+                for (id in 0 until size) {
+                    assertEquals(id, layout.nearestPhoto(id + 1, 0f))
+                    assertEquals(id - id % columns, layout.firstPhotoInItem(id + 1))
+                }
+                assertNull(layout.rows.last().photoId((size - 1) % columns + 1))
+            }
+        }
+    }
+
     private fun sections() = listOf(
         GallerySection(LocalDate(2026, 10, 9), listOf(photo(1), photo(2), photo(3))),
         GallerySection(LocalDate(2026, 10, 8), listOf(photo(4)))

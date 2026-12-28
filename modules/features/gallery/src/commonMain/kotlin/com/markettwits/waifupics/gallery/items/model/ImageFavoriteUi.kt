@@ -1,6 +1,7 @@
 package com.markettwits.waifupics.gallery.items.model
 
 import androidx.compose.runtime.Immutable
+import com.markettwits.cache.image.FavoriteIdentity
 import com.markettwits.cache.image.FavoriteImageMetadata
 
 @Immutable
@@ -38,3 +39,5 @@ sealed class ImageFavoriteUi(
 
     data object Initial : ImageFavoriteUi(0, "", 0, 0, "", false)
 }
+
+internal fun ImageFavoriteUi.identity() = savedAt?.let { FavoriteIdentity(id, it, imageUrl) }

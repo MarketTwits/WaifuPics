@@ -1,15 +1,16 @@
 package com.markettwits.waifupics.gallery.item.viewmodel
 
+import com.markettwits.image_action.api.ImageTooLarge
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.markettwits.async.AsyncViewModel
+import com.markettwits.waifupics.gallery.galleryIoDispatcher
+import com.markettwits.waifupics.gallery.items.model.identity
+import kotlinx.coroutines.withContext
 import com.markettwits.image_action.api.ImageIntentAction
 import com.markettwits.waifupics.gallery.common.GalleryRepository
 import com.markettwits.waifupics.gallery.common.GalleryDeletion
 import com.markettwits.waifupics.gallery.items.components.communication.DetailCommunication
 import com.markettwits.waifupics.gallery.items.components.communication.GalleryCommunication
-import com.markettwits.waifupics.gallery.items.components.communication.GalleryScreenLabelsCommunication
-import com.markettwits.waifupics.gallery.items.components.copy.SystemService
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUiState
 import kotlinx.coroutines.CancellationException
@@ -29,7 +30,8 @@ interface GalleryScreenViewModel {
 
     fun onClickSetImageAs()
 
-    val actionFailures: Flow<ImageAction>
+    data class Failure(val imageId: Int, val action: ImageAction, val tooLarge: Boolean = false)
+    val actionFailures: Flow<Failure>
 
     val imageLinksCopied: Flow<Unit>
 
@@ -43,57 +45,38 @@ interface GalleryScreenViewModel {
 
     fun onClickShareLink()
 
-    fun onClickCopy(text: String)
-
     fun currentImage(): StateFlow<ImageFavoriteUi>
 
-    fun setCurrentItem(index: Int)
+    fun setCurrentItem(image: ImageFavoriteUi.Base, source: ImageFavoriteUiState): Boolean
 
     fun state(): StateFlow<ImageFavoriteUiState>
 
-    val labels: StateFlow<Labels>
-
-    enum class ImageAction { Save, Share, UseAs }
-
-    sealed interface Labels {
-        data object GoBack : Labels
-
-        data object Empty : Labels
-    }
+    enum class ImageAction { Save, Share, ShareLink, UseAs }
 
     class Base(
         private val itemCommunication: DetailCommunication,
         private val listCommunication: GalleryCommunication,
-        private val labelsCommunication: GalleryScreenLabelsCommunication,
-        private val async: AsyncViewModel<Unit>,
         private val repository: GalleryRepository,
         private val deletion: GalleryDeletion,
         private val imageIntentAction: ImageIntentAction.Mutable,
-        private val systemService: SystemService,
     ) : ViewModel(), GalleryScreenViewModel {
 
-        private val failures = Channel<ImageAction>(Channel.CONFLATED)
-        override val actionFailures: Flow<ImageAction> = failures.receiveAsFlow()
+        private val failures = Channel<Failure>(Channel.CONFLATED)
+        override val actionFailures: Flow<Failure> = failures.receiveAsFlow()
         private val copiedLinks = Channel<Unit>(Channel.CONFLATED)
         override val imageLinksCopied = copiedLinks.receiveAsFlow()
         private val pendingAction = MutableStateFlow<ImageAction?>(null)
         override val actionInProgress = pendingAction.asStateFlow()
         private var actionJob: Job? = null
 
-        override val labels: StateFlow<Labels> = labelsCommunication.state()
-
         override fun state(): StateFlow<ImageFavoriteUiState> = listCommunication.state()
 
         override fun currentImage(): StateFlow<ImageFavoriteUi> = itemCommunication.state()
 
-        override fun onClickCopy(text: String) {
-            systemService.copy(text)
-        }
-
         override fun onClickDelete() {
-            val image = currentImage().value
-            async.handleAsyncSingle {
-                deletion.delete(setOf(image.id), viewerFocus = image.id)
+            val expected = currentImage().value.identity() ?: return
+            viewModelScope.launch(galleryIoDispatcher) {
+                deletion.delete(setOf(expected), viewerFocus = expected.id)
             }
         }
 
@@ -122,20 +105,21 @@ interface GalleryScreenViewModel {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    failures.trySend(ImageAction.Share)
+                    failures.trySend(Failure(image.id, ImageAction.ShareLink))
                 }
             }
         }
 
         private fun runImageAction(kind: ImageAction, action: suspend () -> Unit) {
+            val id = currentImage().value.id
             if (!pendingAction.compareAndSet(expect = null, update = kind)) return
             actionJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
-                    async.handleAsyncInternal(action) {}
+                    withContext(galleryIoDispatcher) { action() }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
-                    failures.trySend(kind)
+                } catch (failure: Exception) {
+                    failures.trySend(Failure(id, kind, failure is ImageTooLarge))
                 } finally {
                     pendingAction.value = null
                 }
@@ -146,10 +130,11 @@ interface GalleryScreenViewModel {
             actionJob?.cancel()
         }
 
-        override fun setCurrentItem(index: Int) {
-            val image = state().value.items.filterIsInstance<ImageFavoriteUi.Base>().getOrNull(index) ?: return
-            labelsCommunication.map(Labels.Empty)
+        override fun setCurrentItem(image: ImageFavoriteUi.Base, source: ImageFavoriteUiState): Boolean {
+            // Never interpret a page index against a newer album snapshot.
+            if (state().value != source) return false
             itemCommunication.map(image)
+            return true
         }
 
     }
