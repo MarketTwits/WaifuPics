@@ -17,7 +17,7 @@ internal actual fun platformOfflineStorage(): OfflineStorage = BrowserOfflineSto
 
 private object BrowserOfflineStorage : OfflineStorage {
     override suspend fun entries(): Map<String, Long> {
-        val listing = offlineEntries(false).await<JsString>().toString()
+        val listing = "${offlineEntries(false).await<JsString>()}"
         return listing.lines().filter { it.isNotEmpty() }.associate {
             it.substringBefore(':') to it.substringAfter(':').toLong()
         }
