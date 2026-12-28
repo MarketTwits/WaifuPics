@@ -43,6 +43,7 @@ includeBuild("build-logic")
 
 rootProject.name = "WaifuPics"
 include(":modules:instances:app")
+include(":modules:instances:benchmark")
 include(":modules:instances:desktop")
 include(":modules:instances:web")
 include(":modules:instances:ios")
