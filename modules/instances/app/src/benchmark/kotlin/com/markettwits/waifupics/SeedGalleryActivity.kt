@@ -14,6 +14,10 @@ class SeedGalleryActivity : Activity() {
         super.onCreate(savedInstanceState)
         check(packageName == "com.markettwits.waifupics.benchmark")
         val dir = File(filesDir, "com.markettwits.waifupics").apply { mkdirs() }
+        // Model a returning user. First-run hints otherwise intercept the benchmark's taps.
+        File(dir, "nekoSettings").writeText(
+            """{"theme":{"type":"com.markettwits.waifupics.settings.params.ColorTheme.System"},"guideMask":-1}"""
+        )
         val bitmap = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888)
         val images = List(64) { index ->
             val file = File(dir, "sample-$index.png")

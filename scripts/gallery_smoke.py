@@ -101,7 +101,9 @@ def fixtures(port, count=21):
                    members=[dict(id=i, created=now-i) for i in ids])
               for name, ids in [('Sky', range(1, 10, 2)), ('Forest', range(2, 21, 2)), ('Solo', [15])]]
     shell(f'run-as {APP} mkdir -p files/{BASE}')
-    for file, value in [('nekosApiImages', photos), ('favoriteAlbums', albums)]:
+    # Model an existing library so the first-run guide does not intercept gallery gestures.
+    settings = {'theme': {'type': 'com.markettwits.waifupics.settings.params.ColorTheme.System'}, 'guideMask': -1}
+    for file, value in [('nekosApiImages', photos), ('favoriteAlbums', albums), ('nekoSettings', settings)]:
         adb('shell', f"run-as {APP} sh -c 'cat >files/{BASE}/{file}'", data=json.dumps(value).encode())
 
 
@@ -149,6 +151,19 @@ def run(rounds):
             grid = wait_for('Sky')
     print('Album switches passed', rounds, flush=True)
     photos = tiles(grid)
+    # A stationary hold adds the larger preview to the accessibility tree. Releasing
+    # must return to the same album without leaving the selection toolbar behind.
+    tile = photos[0]
+    shell(f'input touchscreen motionevent DOWN {tile}')
+    try:
+        time.sleep(1.7)
+        preview = layout()
+        assert len(tiles(preview)) > len(photos), list(preview)
+    finally:
+        shell(f'input touchscreen motionevent UP {tile}')
+    restored = wait_for('Add from favorites')
+    assert tiles(restored) == photos and not any(k.startswith('Review selection') for k in restored)
+    print('Hold preview and release passed', flush=True)
     for n in (1, 3, 5, 2):
         shell(f'input tap {photos[n-1]}; input tap {photos[3]}')
         wait_for(f'{n} of 5')
@@ -202,7 +217,11 @@ def run(rounds):
     print('Reused ID did not redirect the viewer', flush=True)
     # The replacement has never been cached. Retry from selection review has no
     # gallery action bar, and must still issue a real request and preserve selection.
-    tile = tiles(returned)[3]
+    # The outgoing viewer can still expose the previous grid while its shared
+    # transition finishes. Target the actual failed thumbnail after it has settled.
+    failed = wait_for('Preview unavailable. Open to retry.')
+    assert 'Add from favorites' in failed and len(tiles(failed)) == 5
+    tile = next(coords[0] for label, coords in failed.items() if ', Artist 7,' in label)
     shell(f'input swipe {tile} {tile} 650')
     review = 'Review selection, 1 selected'
     tap(wait_for(review)[review][0])

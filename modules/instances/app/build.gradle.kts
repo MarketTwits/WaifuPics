@@ -19,6 +19,7 @@ dependencies {
     implementation(libs.compose.activity)
     implementation(libs.core.splashscreen)
     implementation(project(path = ":modules:core:core-ui"))
+    implementation(project(path = ":modules:core:image-action:core"))
     implementation(project(path = ":modules:features:root"))
 }
 
