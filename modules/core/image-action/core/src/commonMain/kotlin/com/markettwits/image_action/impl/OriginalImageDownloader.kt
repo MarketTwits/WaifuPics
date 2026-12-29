@@ -25,8 +25,8 @@ import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import com.markettwits.image_action.api.OriginalRequests
+import kotlin.time.TimeSource
 import kotlinx.coroutines.withContext
 import okio.Buffer
 import okio.buffer
@@ -38,14 +38,13 @@ internal class OriginalImageDownloader(
     private val cache: OriginalCache = OriginalCache(),
     private val offline: OfflineStorage = offlineStorage
 ) {
-    private val locks = Array(64) { Mutex() }
 
     suspend fun download(url: String): OriginalImage = withContext(Dispatchers.Default) {
-        locks[url.hashCode() and 63].withLock {
+        OriginalRequests.forUrl(url) {
             val batch = currentCoroutineContext()[ImageBatch]
             cache.get(url)?.let {
                 batch?.transferred(it.bytes.size.toLong())
-                return@withLock it
+                return@forUrl it
             }
             // Metadata writers and browser File objects require a bounded in-memory source.
             val buffer = Buffer()
@@ -58,12 +57,12 @@ internal class OriginalImageDownloader(
 
     /** Caller owns the private staging file. Never hold a whole album in the app heap. */
     suspend fun copyOriginal(url: String, destination: BufferedSink): OriginalInfo =
-        locks[url.hashCode() and 63].withLock {
+        OriginalRequests.forUrl(url) {
             val batch = currentCoroutineContext()[ImageBatch]
             cache.get(url)?.let {
                 destination.write(it.bytes)
                 batch?.transferred(it.bytes.size.toLong())
-                return@withLock it.info
+                return@forUrl it.info
             }
             transfer(url, destination, Long.MAX_VALUE, batch)
         }
@@ -103,6 +102,7 @@ internal class OriginalImageDownloader(
             }
         }
 
+        val start = TimeSource.Monotonic.markNow()
         return withTimeoutOrNull(90_000) {
             client.prepareGet(url).execute { response ->
                 check(response.status.isSuccess() && response.status.value != 206) { "Image unavailable" }
@@ -142,6 +142,7 @@ internal class OriginalImageDownloader(
                         editor.commit()
                         committed = true
                     }
+                    OriginalRequests.recordNetworkLoad(start.elapsedNow().inWholeMilliseconds)
                     info
                 } finally {
                     if (!committed) editor?.abort()

@@ -6,6 +6,10 @@ import okio.buffer
 import okio.use
 import com.markettwits.image_action.api.prepareImages
 import platform.Foundation.NSData
+import platform.Foundation.create
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import platform.UIKit.UIPasteboard
 import platform.Foundation.dataWithContentsOfFile
 import com.markettwits.image_action.api.ImageIntentAction
 import kotlinx.cinterop.useContents
@@ -62,6 +66,20 @@ internal class ImageIntentActionIos(private val downloader: OriginalImageDownloa
         } finally {
             if (!presented) files.removeItemAtPath(directory, null)
         }
+    }
+
+    @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
+    override suspend fun copyImage(imageUrl: String) {
+        val original = downloader.download(imageUrl)
+        val type = when (original.mimeType) {
+            "image/jpeg" -> "public.jpeg"
+            "image/png" -> "public.png"
+            "image/gif" -> "com.compuserve.gif"
+            "image/webp" -> "org.webmproject.webp"
+            else -> "public.image"
+        }
+        val data = original.bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = original.bytes.size.toULong()) }
+        withContext(Dispatchers.Main) { UIPasteboard.generalPasteboard.setData(data, forPasteboardType = type) }
     }
 
     override suspend fun shareImageLink(imageUrl: String) = withContext(Dispatchers.Main) {

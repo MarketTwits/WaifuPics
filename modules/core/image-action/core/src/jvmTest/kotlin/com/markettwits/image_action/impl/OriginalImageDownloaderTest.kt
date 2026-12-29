@@ -29,6 +29,48 @@ class OriginalImageDownloaderTest {
             "+QQBCgABACwAAAAAAgACAIEAAP8AAAAAAAAAAAAIBgABCAQQEAA7"
     )
 
+    @Test fun clipboardCarriesPixelsAndNoPath() {
+        val clipboard = java.awt.datatransfer.Clipboard("Private test")
+        clipboard.setContents(clipboardImage(gif), null)
+        val pixels = clipboard.getData(java.awt.datatransfer.DataFlavor.imageFlavor) as java.awt.image.BufferedImage
+        assertEquals(2, pixels.width)
+        assertEquals(2, pixels.height)
+        assertEquals(0xffff0000.toInt(), pixels.getRGB(0, 0))
+        assertTrue(!clipboard.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.stringFlavor))
+    }
+
+    @Test fun cacheFillIsSharedBetweenIndependentConsumers() = runBlocking {
+        val root = Files.createTempDirectory("wp-shared")
+        val disk = DiskCache.Builder().directory(root.toOkioPath()).maxSizeBytes(1024 * 1024).build()
+        val url = "https://example.invalid/fixture.gif"
+        try {
+            HttpClient(OkHttp).use { client ->
+                val downloader = OriginalImageDownloader(client, OriginalCache { disk })
+                lateinit var export: Deferred<OriginalImage>
+                OriginalRequests.forUrl(url) {
+                    export = async(start = CoroutineStart.UNDISPATCHED) { downloader.download(url) }
+                    val editor = checkNotNull(disk.openEditor(url))
+                    disk.fileSystem.write(editor.metadata) {}
+                    disk.fileSystem.write(editor.data) { write(gif) }
+                    editor.commit()
+                }
+                assertContentEquals(gif, export.await().bytes)
+            }
+        } finally {
+            disk.shutdown()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun adaptivePreloadHasHysteresisAndRecovers() {
+        assertEquals(Prefetch.Fast, Prefetch.Normal.after(200))
+        assertEquals(Prefetch.Fast, Prefetch.Fast.after(500))
+        assertEquals(Prefetch.Normal, Prefetch.Fast.after(900))
+        assertEquals(0, Prefetch.Normal.after(3000).neighbours)
+        assertEquals(Prefetch.Slow, Prefetch.Slow.after(1900))
+        assertEquals(Prefetch.Normal, Prefetch.Slow.after(900))
+    }
+
     @Test fun backgroundTrimKeepsBudgetAndAllowsNewOriginals() = runBlocking {
         val cache = OriginalCache()
         val image = OriginalImage(gif, checkNotNull(OriginalInfo.detect(gif, null, "one.gif")))

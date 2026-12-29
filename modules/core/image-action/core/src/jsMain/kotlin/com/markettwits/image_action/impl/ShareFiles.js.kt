@@ -13,3 +13,7 @@ internal actual fun shareFilesWithBrowser(files: JsArray<File>): Promise<JsBoole
 @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 internal actual fun copyOrShareLinkWithBrowser(url: JsString): Promise<JsBoolean> =
     js("($SHARE_LINK_FUNCTION)")(url)
+
+@OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+internal actual fun copyImageWithBrowser(file: File): Promise<JsBoolean> =
+    js("($COPY_IMAGE_FUNCTION)")(file)

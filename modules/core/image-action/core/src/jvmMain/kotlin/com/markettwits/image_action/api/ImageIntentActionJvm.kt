@@ -23,6 +23,9 @@ internal class ImageIntentActionJvm(
 
     override suspend fun shareImage(imagePath: String) = exporter.saveToGallery(imagePath)
 
+    override suspend fun copyImage(imageUrl: String) =
+        DesktopOriginals.copy(imageUrl, Toolkit.getDefaultToolkit().systemClipboard)
+
     override suspend fun shareImageLink(imageUrl: String) = withContext(Dispatchers.Main) {
         Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(imageUrl), null)
         ImageIntentAction.LinkShareResult.Copied

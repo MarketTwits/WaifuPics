@@ -27,6 +27,12 @@ internal class ImageIntentActionImpl(
         share(images.map { it.first }, mimeType)
     }
 
+    override suspend fun copyImage(imageUrl: String) = withSharedFiles(listOf(imageUrl)) { images ->
+        val (uri, type) = images.single()
+        val clip = ClipData("WaifuPics", arrayOf(type), ClipData.Item(uri))
+        requireNotNull(context.getSystemService(android.content.ClipboardManager::class.java)).setPrimaryClip(clip)
+    }
+
     override suspend fun shareImageLink(imageUrl: String) = withContext(Dispatchers.Main) {
         val intent = Intent(Intent.ACTION_SEND)
             .setType("text/plain")

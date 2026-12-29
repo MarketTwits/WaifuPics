@@ -38,6 +38,13 @@ internal class ImageLoaderWeb(private val downloader: OriginalImageDownloader) :
 
     override suspend fun shareImage(imagePath: String) = shareImages(listOf(imagePath))
 
+    override suspend fun copyImage(imageUrl: String) {
+        val original = downloader.download(imageUrl)
+        val file = File(listOf(original.bytes.toTypedArray()).toJsArray(), original.fileName,
+            FilePropertyBag(type = original.mimeType))
+        check(copyImageWithBrowser(file).await().toBoolean())
+    }
+
     override suspend fun shareImageLink(imageUrl: String): ImageIntentAction.LinkShareResult =
         if (copyOrShareLinkWithBrowser(imageUrl.toJsString()).await<JsBoolean>().toBoolean())
             ImageIntentAction.LinkShareResult.Copied
@@ -128,5 +135,20 @@ function (files) {
     return navigator.share(data).then(function () { return true; }, function (error) {
         return error.name === 'AbortError';
     });
+}
+"""
+
+@OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+internal expect fun copyImageWithBrowser(file: File): Promise<JsBoolean>
+
+internal const val COPY_IMAGE_FUNCTION = """
+(file) => {
+    if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) return Promise.resolve(false);
+    if (file.type !== "image/png" && !(ClipboardItem.supports && ClipboardItem.supports(file.type))) {
+        return Promise.resolve(false);
+    }
+    const item = {};
+    item[file.type] = file;
+    return navigator.clipboard.write([new ClipboardItem(item)]).then(() => true);
 }
 """

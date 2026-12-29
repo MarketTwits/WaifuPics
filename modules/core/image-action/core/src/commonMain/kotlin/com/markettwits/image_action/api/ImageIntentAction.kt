@@ -7,6 +7,11 @@ interface ImageIntentAction {
      */
     interface ShareImage : ImageIntentAction {
 
+        /** Copy the original image, never its URL. */
+        suspend fun copyImage(imageUrl: String) {
+            throw UnsupportedOperationException("Image clipboard unavailable")
+        }
+
         /** Shares one original as image media. */
         suspend fun shareImage(imagePath: String)
 
