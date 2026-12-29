@@ -24,8 +24,11 @@ kotlin {
 
     jvmToolchain(17)
 
+    sourceSets.jvmTest.dependencies { implementation(kotlin("test")) }
     sourceSets.jvmMain.dependencies {
         implementation(project(path = ":modules:features:root"))
+        implementation(project(":modules:core:image-action:core"))
+        implementation(project(":modules:core:paths"))
         implementation(project(path = ":modules:core:core-ui"))
         implementation(project(":modules:features:cache-datasource"))
         implementation(libs.kotlinx.coroutines.swing)
@@ -57,7 +60,7 @@ compose.desktop {
         buildTypes.release.proguard {
             isEnabled.set(true)
             configurationFiles.from("compose-desktop.pro")
-            version.set("7.8.0")
+            version.set("7.10.0")
             obfuscate.set(true)
             // ProGuard optimization emits invalid bytecode for the desktop app
             // (VerifyError: Bad return type) on release startup. Keep shrinking
