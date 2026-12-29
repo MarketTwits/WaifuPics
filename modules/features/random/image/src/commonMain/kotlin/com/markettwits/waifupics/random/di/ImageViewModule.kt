@@ -29,6 +29,7 @@ val randomImageModule = module {
                 cache = get(),
             ),
             shareImageAction = get(),
+            settings = get(),
             cache = get()
         )
     }

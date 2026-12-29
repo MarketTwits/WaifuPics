@@ -29,8 +29,9 @@
     <string name="copy_palette_color">Copy color %1$s</string>
     <string name="image_source_open_failed">Couldn’t open source</string>
     <string name="reset_image_zoom">Reset zoom</string>
-    <string name="close_full_image">Close image</string>
-    <string name="full_image">Full image</string>
+    <string name="hide_controls">Hide controls</string>
+    <string name="show_controls">Show controls</string>
+    <string name="exit_full_screen">Exit full screen</string>
     <string name="zoomed_image">Zoomed image</string>
     <string name="original_image_size">Image at original size</string>
     <string name="image_report_message">Do you think that this image does not correspond to this category ?</string>

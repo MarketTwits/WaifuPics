@@ -25,6 +25,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
+import com.markettwits.waifupics.random.model.ImageSourceUi
+import com.markettwits.waifupics.settings.LastSafePhoto
+import com.markettwits.waifupics.settings.WaifuPicsAppSettings
 
 private const val FEED_TIMEOUT_MS = 20_000L
 
@@ -56,7 +60,8 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
         private val repository: RandomImageRepository,
         private val shareImageAction: ImageIntentAction.ShareImage,
         private val cache: ImageCacheRepository,
-        private val libraryDispatcher: CoroutineDispatcher = Dispatchers.Default
+        private val libraryDispatcher: CoroutineDispatcher = Dispatchers.Default,
+        private val settings: WaifuPicsAppSettings? = null
     ) : ViewModel(), ImageViewModel {
         private val images = MutableStateFlow<List<RandomImageState>>(emptyList())
         private val currentIndex = MutableStateFlow(0)
@@ -71,6 +76,7 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
         private val copiedLinks = Channel<Unit>(Channel.CONFLATED)
         override val imageLinksCopied = copiedLinks.receiveAsFlow()
         private var navigationSequence = 0L
+        private var bookmarkJob: Job? = null
         private var batchJob: Job? = null
         private var generation = 0
         private var filters: List<String> = emptyList()
@@ -94,13 +100,55 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
                     filters = selected.toList()
                     generation++
                     batchJob?.cancel()
+                    bookmarkJob?.cancel()
                     navigateTo(0)
                     images.value = emptyList()
                     loadedById.clear()
                     currentIndex.value = 0
                     loadedImageCommunication.map(ImageState.Loading)
                     randomImageCommunication.map(RandomImageState.Progress)
+                    if (generation == 1 && "safe" in filters) restorePhoto()
                     requestBatch(advance = false)
+                }
+            }
+        }
+
+        private suspend fun restorePhoto() {
+            val photo = try {
+                // First access may wait for the settings store and the initial composition.
+                // A short deadline here drops a valid bookmark on slower cold starts.
+                settings?.settings()?.lastSafePhoto
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null // Settings are optional on a cold start.
+            } ?: return
+            if (!photo.url.startsWith("https://") || filters != filterResult.state().value) return
+            val item = RandomImageState.Success(photo.id, photo.url, photo.palette,
+                ImageSourceUi(photo.source, "safe", photo.artist, photo.tags))
+            images.value = listOf(item)
+            publishCurrentImage()
+        }
+
+        // Do not remember speculative pager neighbours or images from restricted categories.
+        private fun rememberPhoto() {
+            val store = settings ?: return
+            bookmarkJob?.cancel()
+            val photo = currentImage() ?: return
+            if (currentLoadedImage() == null || photo.imageData.ageRating != "safe" ||
+                !photo.imageUrl.startsWith("https://")) return
+            bookmarkJob = viewModelScope.launch {
+                delay(350)
+                if (currentImage() != photo || currentLoadedImage() == null) return@launch
+                val data = photo.imageData
+                val saved = LastSafePhoto(photo.id, photo.imageUrl, photo.colorPalette,
+                    data.sourceUrl, data.artistName, data.tags)
+                try {
+                    if (store.settings().lastSafePhoto != saved) store.updateSettings { it.copy(lastSafePhoto = saved) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // A storage error must not interrupt the feed.
                 }
             }
         }
@@ -134,8 +182,8 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
         override fun onNavigationCompleted(request: PagerNavigation, settledPage: Int) {
             if (requestedPage.value != request || settledPage !in images.value.indices) return
             currentIndex.value = settledPage
-            publishCurrentImage()
             requestedPage.value = null
+            publishCurrentImage()
         }
 
         override fun onClickShareImage() {
@@ -298,6 +346,7 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
             val image = currentImage() ?: return
             randomImageCommunication.map(image)
             loadedImageCommunication.map(loadedById[image.id] ?: ImageState.Loading)
+            rememberPhoto()
         }
 
         override fun obtainImageState(id: Int, imageUrl: String, state: ImageState) {
@@ -309,7 +358,10 @@ interface ImageViewModel : StateCommunication.State<RandomImageState> {
                 state.copy(protected = image.imageData.ageRating in setOf("borderline", "explicit"))
             } else state
             loadedById[id] = normalized
-            if (currentImage()?.id == id) loadedImageCommunication.map(normalized)
+            if (currentImage()?.id == id) {
+                loadedImageCommunication.map(normalized)
+                rememberPhoto()
+            }
         }
 
         private fun showError(error: Exception) {

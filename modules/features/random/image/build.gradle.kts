@@ -16,6 +16,7 @@ kotlin {
             implementation(projects.modules.core.coreUi)
 
             implementation(projects.modules.features.cacheDatasource)
+            implementation(project(path = ":modules:features:settings"))
             implementation(projects.modules.features.random.cloud)
             implementation(projects.modules.features.random.filter)
             implementation(projects.modules.features.random.report)

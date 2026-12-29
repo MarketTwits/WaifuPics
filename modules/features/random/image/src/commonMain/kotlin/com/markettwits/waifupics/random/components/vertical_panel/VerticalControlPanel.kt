@@ -1,5 +1,6 @@
 package com.markettwits.waifupics.random.components.vertical_panel
 
+import com.markettwits.core_ui.components.guide.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -119,7 +120,7 @@ private fun ActionButton(
         null -> colors.onSurfaceVariant
     }
     Surface(
-        modifier = Modifier.width(size).heightIn(min = size).semantics {
+        modifier = Modifier.width(size).heightIn(min = size).guideTarget(Tip.Save, favorite != null).semantics {
             role = Role.Button
             contentDescription = description
             if (favorite != null) selected = favorite

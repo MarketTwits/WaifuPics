@@ -1,15 +1,8 @@
 package com.markettwits.waifupics.random.components.image_state.suceess
 
+import com.markettwits.core_ui.components.guide.Tip
+import com.markettwits.core_ui.components.guide.guideTarget
 import com.markettwits.core_ui.components.image.originalDimensions
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Transition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,46 +17,47 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.*
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import com.markettwits.core_ui.components.image.artworkFrame
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import coil3.compose.LocalPlatformContext
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
-import coil3.size.Size
+import androidx.compose.runtime.collectAsState
+import coil3.size.Scale
+import coil3.size.Precision
+import com.markettwits.image_action.api.OriginalRequests
 import com.markettwits.core_ui.components.image.LocalArtworkUpscaling
 import com.markettwits.core_ui.components.image.DesktopArtwork
 import com.markettwits.core_ui.components.image.DesktopArtworkState
 import com.markettwits.core_ui.components.zoomable.rememberZoomState
-import com.markettwits.waifupics.random.components.image_state.full_screen.HomeImageTransition
-import com.markettwits.waifupics.random.components.image_state.full_screen.HomeSharedImage
+import com.markettwits.core_ui.components.zoomable.ZoomState
 import com.markettwits.waifupics.random.components.image_state.ImageState
 import com.markettwits.waifupics.random.components.FeedCaption
 import com.markettwits.waifupics.random.model.RandomImageState
 import com.markettwits.waifupics.random.components.image_state.fuckup.ImageFuckup
 import com.markettwits.waifupics.random.components.image_state.loading.ImageLoading
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-internal fun SharedTransitionScope.ImageCardContent(
+internal fun ImageCardContent(
     modifier: Modifier = Modifier,
     desktopArtwork: DesktopArtworkState?,
     focusMode: Boolean,
     active: Boolean,
+    settled: Boolean,
     image: RandomImageState.Success,
     onDetails: () -> Unit,
     animateBackground: Boolean,
-    showSupportingPane: Boolean,
-    sharedKey: String,
-    fullscreenTransition: Transition<Boolean>,
-    isFullscreenImage: Boolean,
+    zoom: ZoomState?,
     onChangeImageState: (ImageState) -> Unit,
     onDoubleTapFavorite: () -> Boolean,
-    onOpenFullScreen: (Painter) -> Unit
+    onToggleControls: () -> Unit
 ) {
 
     val id = image.id
@@ -71,7 +65,7 @@ internal fun SharedTransitionScope.ImageCardContent(
     var retryAttempt by remember(id, imageUrl) { mutableIntStateOf(0) }
     val hearts = remember(id, imageUrl) { mutableStateListOf<FavoriteHeart>() }
     var heartSequence by remember(id, imageUrl) { mutableIntStateOf(0) }
-    val openFullScreen by rememberUpdatedState(onOpenFullScreen)
+    val toggleControls by rememberUpdatedState(onToggleControls)
     val favorite by rememberUpdatedState(onDoubleTapFavorite)
     fun favoriteAt(position: Offset) {
         if (favorite()) {
@@ -81,11 +75,23 @@ internal fun SharedTransitionScope.ImageCardContent(
     }
     val allowUpscaling = LocalArtworkUpscaling.current
     val context = LocalPlatformContext.current
-    val request = remember(context, imageUrl, allowUpscaling) {
+    // A fast fling can cross several current pages before settling. Decode
+    // the original only for the settled one, keeping previews for the others.
+    val preview = if (desktopArtwork != null) !settled else !active
+    val neighbour = if (preview) OriginalRequests.prefetch.collectAsState().value.pixels else 0
+    val original = settled && desktopArtwork != null
+    val request = remember(context, imageUrl, neighbour, original) {
         ImageRequest.Builder(context).data(imageUrl).diskCacheKey(imageUrl)
-            .apply { if (!allowUpscaling) size(Size.ORIGINAL) }.build()
+            .memoryCacheKey(imageUrl).placeholderMemoryCacheKey(imageUrl)
+            .precision(Precision.INEXACT)
+            .apply {
+                when {
+                    original -> size(coil3.size.Size.ORIGINAL)
+                    neighbour > 0 -> size(neighbour).scale(Scale.FIT)
+                }
+            }.build()
     }
-    val matte = !allowUpscaling || showSupportingPane
+    val matte = !allowUpscaling
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -119,51 +125,32 @@ internal fun SharedTransitionScope.ImageCardContent(
                         }
                         if (desktopArtwork != null) {
                             val bitmap = result.image
-                            val pixels = androidx.compose.ui.geometry.Size(bitmap.width.toFloat(), bitmap.height.toFloat())
-                            // Each pager page measures its own footer before giving the rest to zoom and pan.
-                            BoxWithConstraints(Modifier.fillMaxSize()) {
-                                val showCaption = !focusMode && maxHeight >= 264.dp
-                                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(Modifier.weight(1f).fillMaxWidth().semantics {
-                                        onClick { openFullScreen(loadedPainter); true }
-                                    }) {
-                                        DesktopArtwork(loadedPainter, pixels, desktopArtwork, rememberZoomState(25f),
-                                            active = active, enabled = active, description = "View image",
-                                            onTap = { openFullScreen(loadedPainter) }, framed = !focusMode,
-                                            onFavorite = if (focusMode) null else ::favoriteAt)
-                                        FavoriteHeartOverlay(hearts, onFinished = { hearts.remove(it) })
-                                    }
-                                    if (showCaption) FeedCaption(image.imageData, loaded, onDetails)
+                            val pixels = Size(
+                                loaded.width.takeIf { it > 0 }?.toFloat() ?: bitmap.width.toFloat(),
+                                loaded.height.takeIf { it > 0 }?.toFloat() ?: bitmap.height.toFloat())
+                            val transform = rememberZoomState(25f)
+                            CaptionedArtwork(pixels, desktopArtwork, transform, focusMode,
+                                caption = { FeedCaption(image.imageData, loaded, onDetails) }) {
+                                Box(Modifier.semantics { onClick { toggleControls(); true } }) {
+                                    DesktopArtwork(loadedPainter, pixels, desktopArtwork, transform,
+                                        active = active, enabled = active, description = "View image", imageUrl = imageUrl,
+                                        onTap = { toggleControls() }, framed = !focusMode,
+                                        onFavorite = ::favoriteAt) { it.guideTarget(Tip.Browse, active) }
+                                    FavoriteHeartOverlay(hearts, onFinished = { hearts.remove(it) })
                                 }
                             }
-                        } else Box(Modifier.fillMaxSize()
-                            .semantics { onClick { openFullScreen(loadedPainter); true } }
-                            .then(if (matte) Modifier.onKeyEvent { event ->
-                                if (event.type == KeyEventType.KeyUp && (event.key == Key.Enter || event.key == Key.Spacebar)) {
-                                    openFullScreen(loadedPainter)
-                                    true
-                                } else false
-                            }.focusable() else Modifier)
-                            .pointerInput(id, imageUrl, loadedPainter) {
-                                detectTapGestures(
-                                    onTap = { openFullScreen(loadedPainter) },
-                                    onDoubleTap = ::favoriteAt
-                                )
-                            }, contentAlignment = Alignment.Center) {
-                            if (!matte) AnimatedImageBackground(it.painter, image.colorPalette, animateBackground)
-                            fullscreenTransition.AnimatedVisibility(
-                                visible = { expanded -> !expanded || !isFullscreenImage },
-                                modifier = Modifier.fillMaxSize(),
-                                enter = fadeIn(tween(180)), exit = fadeOut(tween(180))
-                            ) {
-                                HomeSharedImage(loadedPainter, null,
-                                    HomeImageTransition(this@ImageCardContent, this, sharedKey),
-                                    when {
-                                        showSupportingPane -> Modifier.padding(20.dp)
-                                        matte -> Modifier
-                                        else -> Modifier.softFitEdges(loadedPainter.intrinsicSize)
-                                    })
-                            }
+                        } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (!matte) AnimatedImageBackground(loadedPainter, image.colorPalette, animateBackground)
+                            FeedImage(
+                                preview = loadedPainter,
+                                sampled = result.isSampled,
+                                url = imageUrl,
+                                zoom = zoom,
+                                focusMode = focusMode,
+                                matte = matte,
+                                onToggleControls = { toggleControls() },
+                                onFavorite = ::favoriteAt
+                            )
                             FavoriteHeartOverlay(hearts, onFinished = { hearts.remove(it) })
                         }
                         LaunchedEffect(loaded) { onChangeImageState(loaded) }
@@ -180,5 +167,38 @@ internal fun SharedTransitionScope.ImageCardContent(
         }
     }
 }
+
+@Composable
+private fun CaptionedArtwork(
+    pixels: Size, desktopArtwork: DesktopArtworkState, transform: ZoomState, focusMode: Boolean,
+    caption: @Composable () -> Unit, artwork: @Composable () -> Unit
+) {
+    Layout(modifier = Modifier.fillMaxSize(), content = {
+        artwork()
+        Box { if (!focusMode) caption() }
+    }) { children, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val footer = if (!focusMode && height >= 264.dp.roundToPx())
+            children[1].measure(Constraints(maxWidth = width, maxHeight = height / 3)) else null
+        val stageHeight = height - (footer?.height ?: 0)
+        val stage = children[0].measure(Constraints.fixed(width, stageHeight))
+        val frame = artworkFrame(pixels, Size(width.toFloat(), stageHeight.toFloat()),
+            density, desktopArtwork.mode, framed = !focusMode)
+        val gap = 12.dp.roundToPx()
+        layout(width, height) {
+            stage.place(0, 0)
+            // Keep the caption near small photos. Read the scale during
+            // placement so panning/zooming never remeasures the text.
+            if (footer != null) {
+                val y = captionTop(stageHeight, frame.height * transform.scale, gap)
+                footer.placeRelative((width - footer.width) / 2, y)
+            }
+        }
+    }
+}
+
+internal fun captionTop(stageHeight: Int, imageHeight: Float, gap: Int): Int =
+    minOf(stageHeight, ((stageHeight + imageHeight) / 2).roundToInt() + gap)
 
 internal data class FavoriteHeart(val sequence: Int, val position: Offset)

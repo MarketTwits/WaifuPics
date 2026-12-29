@@ -12,6 +12,7 @@ import com.markettwits.waifupics.random.model.RandomImageState
 import com.markettwits.waifupics.random.viewmodel.ImageViewModel
 import com.markettwits.waifupics.random.viewmodel.LoadedImageCommunication
 import com.markettwits.waifupics.random.viewmodel.RandomImageCommunication
+import com.markettwits.waifupics.settings.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -36,6 +38,42 @@ import kotlin.test.assertFalse
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ImageViewModelTest {
+    private val settings = object : WaifuPicsAppSettings {
+        val value = MutableStateFlow(ApplicationSettings.defaultApplicationSettings)
+        var readDelay = 0L
+        override suspend fun settings(): ApplicationSettings {
+            kotlinx.coroutines.delay(readDelay)
+            return value.value
+        }
+        override suspend fun observeSettings() = value
+        override suspend fun updateSettings(transform: (ApplicationSettings) -> ApplicationSettings) {
+            value.value = transform(value.value)
+        }
+    }
+
+    @Test fun restoresOnlySafeVisibleImagesBeforeTheFeedArrives() = runTest {
+        settings.updateSettings { it.copy(lastSafePhoto = LastSafePhoto(42, image(42).imageUrl,
+            emptyList(), "", null, emptyList())) }
+        settings.readDelay = 450
+        val gate = CompletableDeferred<Unit>()
+        repository.fetch = { gate.await(); listOf(image(1, "explicit"), image(2)) }
+        model = ImageViewModel.Base(filters, RandomImageCommunication.Base(), LoadedImageCommunication.Base(),
+            repository, share, cache, libraryDispatcher = Dispatchers.Main, settings = settings)
+        store.put("feed", model)
+        advanceTimeBy(451)
+        assertEquals(image(42), model.images().value.first())
+        gate.complete(Unit)
+        settle()
+        model.obtainImageState(2, image(2).imageUrl, loaded(2))
+        model.onPageChanged(1)
+        model.obtainImageState(1, image(1).imageUrl, loaded(1))
+        advanceUntilIdle()
+        assertEquals(42, settings.settings().lastSafePhoto?.id)
+        model.onPageChanged(2)
+        advanceUntilIdle()
+        assertEquals(2, settings.settings().lastSafePhoto?.id)
+    }
+
     private val store = ViewModelStore()
     private lateinit var filters: FilterCommunication
     private lateinit var repository: FakeRepository
@@ -52,7 +90,7 @@ class ImageViewModelTest {
         cache = FakeCache()
         model = ImageViewModel.Base(
             filters, RandomImageCommunication.Base(), LoadedImageCommunication.Base(),
-            repository, share, cache, libraryDispatcher = Dispatchers.Main
+            repository, share, cache, libraryDispatcher = Dispatchers.Main, settings = settings
         )
         store.put("feed", model)
     }
