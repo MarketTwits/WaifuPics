@@ -70,6 +70,11 @@ jobs:
         with:
           cache-provider: basic
 
+      - name: Test release scripts and application
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_*.py'
+          ./gradlew jvmTest testAndroidHostTest --max-workers=2 -Dorg.gradle.jvmargs='-Xmx5g -Dfile.encoding=UTF-8'
+
       - name: Build release APK
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version_name }}
@@ -82,26 +87,28 @@ jobs:
           --max-workers=2
           -Dorg.gradle.jvmargs='-Xmx5g -Dfile.encoding=UTF-8'
 
-      - name: Sign universal APK
-        id: sign_apk
-        uses: r0adkll/sign-android-release@v1
-        with:
-          releaseDirectory: modules/instances/app/build/outputs/apk/release
-          signingKeyBase64: ${{ secrets.KEYSTORE_FILE }}
-          alias: ${{ secrets.KEY_ALIAS }}
-          keyStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
-          keyPassword: ${{ secrets.KEY_PASSWORD }}
+      - name: Ensure Android signing tools are installed
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0"
+          fi
+
+      - name: Sign and verify universal APK
         env:
-          BUILD_TOOLS_VERSION: '37.0.0'
+          KEYSTORE_FILE: ${{ secrets.KEYSTORE_FILE }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version_name }}
+          RELEASE_VERSION_CODE: ${{ needs.version.outputs.version_code }}
+        run: bash scripts/sign_android_release.sh
 
       - name: Prepare Android release asset
         env:
-          SIGNED_APK: ${{ steps.sign_apk.outputs.signedReleaseFile }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.version.outputs.version_name }}
         run: |
-          mkdir -p release-assets
-          python3 scripts/check_android_release.py "$SIGNED_APK"
-          cp "$SIGNED_APK" "release-assets/WaifuPics-v${RELEASE_VERSION}-android-universal.apk"
+          python3 scripts/check_android_release.py "release-assets/WaifuPics-v${RELEASE_VERSION}-android-universal.apk" --compare signed
 
       - name: Archive R8 mapping for crash reports
         uses: actions/upload-artifact@v7
@@ -248,8 +255,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test release feed
+        run: python3 -B scripts/test_generate_update.py
+
       - name: Download release assets
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: '*-release'
           path: release-assets
@@ -287,19 +300,29 @@ jobs:
           else
             cp "$notes_file" release-notes.md
           fi
+          python3 scripts/generate_update.py "${{ needs.version.outputs.version_name }}" "${{ needs.version.outputs.version_code }}"
           cat >> release-notes.md <<'NOTES'
 
           ### Installation notes
 
           - **macOS:** The DMG is not signed or notarized because this project does not have an Apple Developer ID. On first launch, macOS may block the app. In Finder, control-click WaifuPics.app, choose **Open**, then confirm **Open**. This is required by macOS Gatekeeper for unsigned apps.
           - **Windows:** The installer is not code-signed. Windows SmartScreen may show an unknown-publisher warning; choose **More info** → **Run anyway** if you trust this release.
-          - **Web:** The JavaScript build is at the site root. The WebAssembly build is available in the `/wasm/` subdirectory.
+          - **Web:** Open the web app to receive a restart prompt when an update is ready.
           NOTES
+
+      - name: Sign release metadata
+        env:
+          KEYSTORE_FILE: ${{ secrets.KEYSTORE_FILE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: java scripts/SignUpdate.java release-assets/update.json
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           token: ${{ github.token }}
+          target_commitish: ${{ github.sha }}
           tag_name: waifupics-v${{ needs.version.outputs.version_name }}
           name: WaifuPics v${{ needs.version.outputs.version_name }}
           body_path: release-notes.md

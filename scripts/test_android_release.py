@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from check_android_release import ABIS, MAX_BYTES, verify
+from check_android_release import ABIS, MAX_BYTES, comparison, verify
 
 
 class ReleaseChecks(unittest.TestCase):
@@ -28,6 +28,23 @@ class ReleaseChecks(unittest.TestCase):
         write(0)
         write(size - self.apk.stat().st_size)
         self.assertEqual(size, self.apk.stat().st_size)
+
+    def test_stale_compose_font_assets(self):
+        self.make_apk(size=4096)
+        with ZipFile(self.apk, 'a') as archive:
+            archive.writestr('assets/composeResources/theme/font/rubik_bold.ttf', b'stale')
+        with self.assertRaisesRegex(ValueError, 'Stale Rubik'):
+            verify(self.apk, self.mapping)
+
+    def test_compare_latest_published_universal_apk(self):
+        apk = {'name': 'old-android-universal.apk', 'size': 100}
+        releases = [{'draft': True, 'assets': [dict(apk, size=1)]},
+                    {'prerelease': True, 'assets': [dict(apk, size=2)]},
+                    {'assets': [{'name': 'other.apk', 'size': 3}, apk]}]
+        self.assertIn('-10.00%', comparison(90, releases, True))
+        self.assertIn('+3.00%', comparison(103, releases, False))
+        self.assertIn('estimate', comparison(103, releases, False))
+        self.assertIn('No previous', comparison(2, [], True))
 
     def test_limit_is_inclusive(self):
         self.make_apk()

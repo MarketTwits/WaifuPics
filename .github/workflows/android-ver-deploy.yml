@@ -32,10 +32,7 @@ jobs:
 
       - name: Run image, gallery and storage regression tests
         run: >-
-          ./gradlew :modules:core:image-action:core:jvmTest :modules:core:core-ui:jvmTest
-          :modules:core:theme:jvmTest :modules:features:settings:jvmTest
-          :modules:features:gallery:jvmTest :modules:features:random:image:jvmTest
-          :modules:features:cache-datasource:jvmTest :modules:features:cache-datasource:testAndroidHostTest
+          ./gradlew jvmTest testAndroidHostTest
           --max-workers=2
           -Dorg.gradle.jvmargs='-Xmx5g -Dfile.encoding=UTF-8'
 
@@ -47,9 +44,11 @@ jobs:
           -Dorg.gradle.jvmargs='-Xmx5g -Dfile.encoding=UTF-8'
 
       - name: Check APK size, contents and mapping
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 scripts/test_android_release.py
-          python3 scripts/check_android_release.py
+          python3 -B -m unittest discover -s scripts -p 'test_*.py'
+          python3 scripts/check_android_release.py --compare unsigned
 
       - name: Archive R8 mapping for crash reports
         uses: actions/upload-artifact@v7
