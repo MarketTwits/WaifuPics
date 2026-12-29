@@ -1,8 +1,14 @@
 package com.markettwits.waifupics.gallery.items.components
 
+import com.markettwits.core_ui.components.guide.*
 import com.markettwits.core_ui.components.design.WaifuTextButton
 import com.markettwits.core_ui.components.design.WaifuAlertDialog
 import androidx.compose.foundation.background
+import androidx.compose.animation.Crossfade
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import com.markettwits.waifupics.gallery.common.placeholder
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -49,7 +55,7 @@ import org.jetbrains.compose.resources.stringResource
 import waifupics.modules.features.gallery.generated.resources.*
 
 @Composable
-private fun GalleryCollection.label(): String = when (key) {
+internal fun GalleryCollection.label(): String = when (key) {
     GalleryCollection.RECENT -> stringResource(Res.string.album_recent)
     GalleryCollection.UNSORTED -> stringResource(Res.string.album_unsorted)
     else -> album?.name.orEmpty()
@@ -69,7 +75,7 @@ internal fun CollectionBar(
         }
     }
     Row(modifier.padding(start = WaifuSpacing.content), verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalButton(onClick = onAlbums, contentPadding = PaddingValues(horizontal = 12.dp)) {
+        FilledTonalButton(onClick = onAlbums, modifier = Modifier.guideTarget(Tip.Albums), contentPadding = PaddingValues(horizontal = 12.dp)) {
             Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(stringResource(Res.string.albums), maxLines = 1)
@@ -117,6 +123,7 @@ internal fun AlbumSheet(
     val albums = ApplicationViewModel<FavoriteAlbums>()
     val library by gallery.collections.collectAsState()
     val hidden by gallery.hiddenMode.collectAsState()
+    val haptic = LocalHapticFeedback.current
     val picking = selection.isNotEmpty()
     val scope = rememberCoroutineScope()
     var creating by rememberSaveable { mutableStateOf(false) }
@@ -132,6 +139,7 @@ internal fun AlbumSheet(
         scope.launch {
             try {
                 action()
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -189,9 +197,12 @@ internal fun AlbumSheet(
                     Column(Modifier.weight(1f)) {
                         Text(entry.label(), style = MaterialTheme.typography.titleMedium, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
-                        Text(if (entry.ids.size == 1) stringResource(Res.string.album_single)
-                            else stringResource(Res.string.album_count, entry.ids.size),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Crossfade(entry.ids.size, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "Album count") { count ->
+                            Text(if (count == 1) stringResource(Res.string.album_single)
+                                else stringResource(Res.string.album_count, count),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     if (picking) {
                         val single = selection.singleOrNull()
@@ -261,12 +272,23 @@ internal fun AlbumSheet(
 
 @Composable
 private fun AlbumCover(entry: GalleryCollection) {
-    Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.medium)
-        .background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-        val cover = entry.cover
-        if (cover != null) AsyncImage(rememberGalleryImageRequest(cover), null,
-            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Icon(Icons.Outlined.PhotoLibrary, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    val cover = entry.cover
+    val scheme = MaterialTheme.colorScheme
+    val base = cover?.placeholder(scheme.surfaceContainerHighest) ?: scheme.secondaryContainer
+    val shape = MaterialTheme.shapes.medium
+    Box(Modifier.size(60.dp), contentAlignment = Alignment.Center) {
+        // Use the cover palette for depth without decoding more images per row.
+        if (entry.ids.size > 1) {
+            Box(Modifier.size(49.dp).graphicsLayer { rotationZ = -10f }.background(base, shape))
+        }
+        Crossfade(cover, modifier = Modifier.size(49.dp).clip(shape).background(base),
+            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "Album cover") { item ->
+            if (item != null) AsyncImage(rememberGalleryImageRequest(item), null,
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.PhotoLibrary, null, tint = scheme.onSecondaryContainer)
+            }
+        }
     }
 }
 

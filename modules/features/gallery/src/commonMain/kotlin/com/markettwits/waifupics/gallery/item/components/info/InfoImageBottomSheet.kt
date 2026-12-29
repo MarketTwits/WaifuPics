@@ -12,6 +12,7 @@ import waifupics.modules.features.gallery.generated.resources.image_information
 @Composable
 internal fun InfoImageBottomSheet(
     onShare: () -> Unit, onSave: () -> Unit, onAlbums: () -> Unit,
+    multiple: Boolean, onCopy: () -> Unit, onCompare: () -> Unit, onPlay: (Int) -> Unit,
     onOpenAlbum: (String) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier
 ) {
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -26,6 +27,10 @@ internal fun InfoImageBottomSheet(
             dismissSheet()
         }
         InfoImageContent(
+            multiple = multiple,
+            onCopy = { afterClose(onCopy) },
+            onCompare = { afterClose(onCompare) },
+            onPlay = { seconds -> afterClose { onPlay(seconds) } },
             onShare = { afterClose(onShare) },
             onSave = { afterClose(onSave) },
             onAlbums = { afterClose(onAlbums) },

@@ -11,6 +11,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import com.markettwits.core_ui.components.design.WaifuShareAnchor
 import androidx.compose.ui.Modifier
@@ -128,8 +134,14 @@ private fun ActionTile(
         destructive -> colors.error
         else -> colors.onSurfaceVariant
     }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = animateFloatAsState(if (pressed) .88f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(), label = "Action press")
+    val glyph = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
     Surface(
         onClick = onClick,
+        interactionSource = interaction,
         enabled = enabled,
         modifier = modifier.widthIn(min = if (inline) 88.dp else 76.dp)
             .heightIn(min = if (inline) 48.dp else 52.dp)
@@ -151,7 +163,7 @@ private fun ActionTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
         ) {
-            Icon(icon, null, Modifier.size(20.dp))
+            Icon(icon, null, glyph.size(20.dp))
             Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge)
             if (hasMenu) Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(16.dp))
         } else Column(
@@ -159,7 +171,7 @@ private fun ActionTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
         ) {
-            Icon(icon, null, Modifier.size(21.dp))
+            Icon(icon, null, glyph.size(21.dp))
             Text(label, modifier = Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMediumEmphasized)
         }
     }

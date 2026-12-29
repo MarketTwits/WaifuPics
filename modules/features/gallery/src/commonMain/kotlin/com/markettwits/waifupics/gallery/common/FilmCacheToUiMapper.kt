@@ -5,6 +5,7 @@ import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.format
 import kotlinx.datetime.format.FormatStringsInDatetimeFormats
 import kotlinx.datetime.format.byUnicodePattern
@@ -20,12 +21,12 @@ interface FavoriteImageCacheToUiMapper {
 
     class Base : FavoriteImageCacheToUiMapper {
         override fun map(item: ImageFavoriteCache): ImageFavoriteUi =
-            map(item, localTime(item.created, TimeZone.currentSystemDefault()).format(formatter))
+            map(item, localTime(item.created, TimeZoneContext.System.currentTimeZone()).format(formatter))
 
         override fun mapAll(items: List<ImageFavoriteCache>): MutableList<ImageFavoriteUi> {
             // Resolve the time zone once for this emission. Adjacent favorites often share a
             // calendar date, but not necessarily a UTC day or a UTC offset.
-            val zone = TimeZone.currentSystemDefault()
+            val zone = TimeZoneContext.System.currentTimeZone()
             var previous: LocalDate? = null
             var label = ""
             return items.mapTo(ArrayList(items.size)) { item ->

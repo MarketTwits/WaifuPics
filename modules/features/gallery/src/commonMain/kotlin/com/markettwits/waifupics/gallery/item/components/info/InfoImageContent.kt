@@ -36,6 +36,7 @@ import waifupics.modules.features.gallery.generated.resources.*
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ColumnScope.InfoImageContent(onShare: () -> Unit, onSave: () -> Unit,
+    multiple: Boolean, onCopy: () -> Unit, onCompare: () -> Unit, onPlay: (Int) -> Unit,
     onAlbums: () -> Unit, onOpenAlbum: (String) -> Unit, modifier: Modifier = Modifier) {
     val viewModel: GalleryScreenViewModel = ApplicationViewModel()
     val image by viewModel.currentImage().collectAsState()
@@ -53,6 +54,9 @@ internal fun ColumnScope.InfoImageContent(onShare: () -> Unit, onSave: () -> Uni
             if (width > 0 && height > 0) {
                 WaifuInfoField(stringResource(Res.string.image_size), "$width × $height", Modifier.weight(1f))
             }
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = WaifuSpacing.screen)) {
+            com.markettwits.waifupics.gallery.item.components.ViewerTools(multiple, onCopy, onCompare, onPlay)
         }
         val gallery = ApplicationViewModel<GalleryViewModel>()
         val collections by gallery.collections.collectAsState()

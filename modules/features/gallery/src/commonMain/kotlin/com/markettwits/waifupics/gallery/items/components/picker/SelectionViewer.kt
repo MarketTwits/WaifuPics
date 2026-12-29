@@ -1,5 +1,6 @@
 package com.markettwits.waifupics.gallery.items.components.picker
 
+import com.markettwits.image_action.api.OriginalRequests
 import com.markettwits.core_ui.components.image.DesktopArtworkState
 import com.markettwits.core_ui.components.image.ArtworkScaleMenu
 import com.markettwits.core_ui.components.image.artworkBackdrop
@@ -77,7 +78,7 @@ internal fun SelectionViewer(
                     style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (artwork != null) ArtworkScaleMenu(artwork)
             }
-            HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1,
+            HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = OriginalRequests.prefetch.collectAsState().value.neighbours,
                 key = { pages.getOrNull(it)?.id ?: "removed-$it" }) { index ->
                 val image = pages.getOrNull(index) ?: return@HorizontalPager
                 val active = page == index

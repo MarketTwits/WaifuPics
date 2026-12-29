@@ -1,5 +1,6 @@
 package com.markettwits.waifupics.gallery.item.components.image
 
+import com.markettwits.core_ui.components.guide.*
 import com.markettwits.core_ui.components.image.DesktopArtwork
 import com.markettwits.core_ui.components.image.DesktopArtworkState
 import com.markettwits.core_ui.components.image.artworkWheel
@@ -49,11 +50,25 @@ internal fun ZoomablePagerImage(image: ImageFavoriteUi, zoomState: ZoomState,
     val allowUpscaling = LocalArtworkUpscaling.current
     val density = LocalDensity.current
     var contentSize by remember(image.id, image.imageUrl) { mutableStateOf(Size(image.width.toFloat(), image.height.toFloat())) }
-    val decode = if (original) GalleryDecode.Original else GalleryDecode.Preview
+    // Keep source geometry while replacing a viewport decode with the original on first zoom.
+    // Pin it until the page is left so returning to fit does not trigger a third decode.
+    val sampled = desktopArtwork == null && image.width > 0 && image.height > 0 &&
+        image.width.toLong() * image.height > 1_500_000L
+    var full by remember(image.id, image.imageUrl, original) { mutableStateOf(false) }
+    var ready by remember(image.id, image.imageUrl, original) { mutableStateOf(false) }
+    if (sampled && original && !full) {
+        LaunchedEffect(zoomState.scale > 1.01f) { if (zoomState.scale > 1.01f) full = true }
+    }
+    val decode = when {
+        !original -> GalleryDecode.Preview
+        sampled && !full -> GalleryDecode.Screen
+        else -> GalleryDecode.Original
+    }
     val painter = rememberAsyncImagePainter(model = rememberGalleryImageRequest(image, decode), contentScale = ContentScale.Fit,
         onSuccess = {
             val size = Size(it.result.image.width.toFloat(), it.result.image.height.toFloat())
-            if ((original || contentSize.isEmpty()) && size.width > 0 && size.height > 0) {
+            ready = true
+            if (((original && !it.result.isSampled) || contentSize.isEmpty()) && size.width > 0 && size.height > 0) {
                 contentSize = size
             }
         })
@@ -68,16 +83,19 @@ internal fun ZoomablePagerImage(image: ImageFavoriteUi, zoomState: ZoomState,
         if (loadState is AsyncImagePainter.State.Loading) { delay(220); loading = true }
     }
     if (desktopArtwork == null) LaunchedEffect(resetZoom) { if (resetZoom) zoomState.reset() }
+    val guideReady = active && original && loadState is AsyncImagePainter.State.Success
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (desktopArtwork == null && allowUpscaling) Box(Modifier.fillMaxSize().graphicsLayer { alpha = albumSwipe?.backdropAlpha ?: 1f }) {
             GalleryImageBackdrop(uiEnabled, painter)
         }
-        val zoomEnabled = active && original && loadState is AsyncImagePainter.State.Success &&
+        val zoomEnabled = active && original &&
+            (loadState is AsyncImagePainter.State.Success || (ready && full && loadState is AsyncImagePainter.State.Loading)) &&
             imageTransition?.running != true && !dismissing
         if (desktopArtwork != null) {
             DesktopArtwork(painter, contentSize, desktopArtwork, zoomState, active, zoomEnabled,
-                galleryImageDescription(image), onItemClick, gesture, framed = uiEnabled) { frame ->
-                if (active) imageTransition?.image(frame, image.id) ?: frame else frame
+                galleryImageDescription(image), onItemClick, gesture, framed = uiEnabled, imageUrl = image.imageUrl) { frame ->
+                val photo = frame.guideTarget(Tip.Zoom, guideReady)
+                if (active) imageTransition?.image(photo, image.id) ?: photo else photo
             }
         } else {
             val fitted = fitArtworkSize(contentSize,
@@ -89,7 +107,7 @@ internal fun ZoomablePagerImage(image: ImageFavoriteUi, zoomState: ZoomState,
                 zoomEnabled = zoomEnabled,
                 onTap = { onItemClick() }),
                 contentAlignment = Alignment.Center) {
-                val frame = Modifier.size(width, height).then(
+                val frame = Modifier.size(width, height).guideTarget(Tip.Zoom, guideReady).then(
                     if (albumSwipe == null) Modifier else Modifier.graphicsLayer {
                         clip = albumSwipe.moving
                         shape = RoundedCornerShape(16.dp * (1f - albumSwipe.backdropAlpha))

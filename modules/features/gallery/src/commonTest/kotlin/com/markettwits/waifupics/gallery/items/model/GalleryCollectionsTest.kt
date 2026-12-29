@@ -1,5 +1,6 @@
 package com.markettwits.waifupics.gallery.items.model
 
+import kotlinx.coroutines.test.runTest
 import com.markettwits.cache.image.AlbumMember
 import com.markettwits.cache.image.FavoriteAlbum
 import kotlin.test.*
@@ -36,7 +37,7 @@ class GalleryCollectionsTest {
         assertEquals(old, library.albums.single().cover)
     }
 
-    @Test fun scopedSearchPreservesTimelineAndNeverIncludesOtherAlbums() {
+    @Test fun scopedSearchPreservesTimelineAndNeverIncludesOtherAlbums() = runTest {
         val library = galleryCollections(section, listOf(ocean, secret), false, ocean.id, now)
         val results = GallerySearch(library.filter(section)).results(GalleryQuery(orientation = GalleryOrientation.Portrait))
         assertEquals(listOf(a, old), results.items)

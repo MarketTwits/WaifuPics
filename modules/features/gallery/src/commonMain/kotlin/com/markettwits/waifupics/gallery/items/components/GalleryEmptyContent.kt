@@ -1,6 +1,13 @@
 package com.markettwits.waifupics.gallery.items.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +60,15 @@ internal fun BoxScope.GalleryEmptyContent(
         Column(Modifier.align(Alignment.Center).navigationBarsPadding().verticalScroll(rememberScrollState())
             .padding(WaifuSpacing.content), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(WaifuSpacing.small)) {
+            Box(Modifier.size(98.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.size(60.dp).graphicsLayer { rotationZ = -12f }
+                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.large))
+                Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(42.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            Text(active.label(), style = MaterialTheme.typography.headlineSmall, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(stringResource(Res.string.album_empty), style = MaterialTheme.typography.titleMedium)
             if (active.album != null) {
                 Text(stringResource(Res.string.album_empty_hint), style = MaterialTheme.typography.bodyMedium,

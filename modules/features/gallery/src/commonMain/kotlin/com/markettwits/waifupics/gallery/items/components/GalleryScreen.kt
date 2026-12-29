@@ -1,5 +1,6 @@
 package com.markettwits.waifupics.gallery.items.components
 
+import com.markettwits.core_ui.components.guide.*
 import com.markettwits.core_ui.components.design.WaifuTextButton
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.*
@@ -28,7 +29,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import com.markettwits.core_ui.components.image.LocalDesktopTransfer
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.markettwits.waifupics.gallery.common.GalleryDecode
+import com.markettwits.waifupics.gallery.common.rememberGalleryImageRequest
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import com.markettwits.core_ui.components.design.WaifuBackHandler
@@ -50,12 +56,13 @@ import com.markettwits.waifupics.gallery.items.components.picker.SelectionHeader
 import com.markettwits.waifupics.gallery.items.components.picker.SelectionPreview
 import com.markettwits.waifupics.gallery.items.model.*
 import com.markettwits.waifupics.gallery.items.viewmodel.GalleryViewModel
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import org.jetbrains.compose.resources.stringResource
 import waifupics.modules.features.gallery.generated.resources.*
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun isGallerySelecting(): Boolean = ApplicationViewModel<GalleryViewModel>().selectedState().collectAsState().value
@@ -119,11 +126,24 @@ fun GalleryScreen(onClickGoDetail: (GalleryPosition) -> Unit, paddingValues: Pad
     var focusOnOpen by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val desktop = LocalDesktopShortcuts.current
+    var heldPhoto by remember(hidden, active?.key, query) { mutableStateOf<Int?>(null) }
     val pointer = remember(hidden, active?.key, query) { GalleryPointer() }
+    val guide = LocalGuide.current
+    val guiding = guide?.showing == true
+    if (guide != null && previewPosition == null) {
+        GuidePause(loading || hidden || selected || query != null || heldPhoto != null ||
+            pointer.quickLook != null || pointer.dragging || pointer.menu != null || showLayout ||
+            showFilters || cacheSettings || showAlbums || adding || preparation != null || showShare)
+        LaunchedEffect(guide, selected, showAlbums, query != null) {
+            if (selected) guide.learned(Tip.Select)
+            if (showAlbums) guide.learned(Tip.Albums)
+            if (query != null) guide.learned(Tip.Search)
+        }
+    }
     val keyboardFocus = remember { FocusRequester() }
-    LaunchedEffect(selected, query == null, previewPosition) {
+    LaunchedEffect(selected, query == null, previewPosition, guiding) {
         if (selected) focusManager.clearFocus()
-        if (desktop && previewPosition == null && (query == null || selected)) keyboardFocus.requestFocus()
+        if (desktop && !guiding && previewPosition == null && (query == null || selected)) keyboardFocus.requestFocus()
     }
     val normalGrid = rememberLazyGridState()
     val hiddenGrid = rememberLazyGridState()
@@ -169,8 +189,11 @@ fun GalleryScreen(onClickGoDetail: (GalleryPosition) -> Unit, paddingValues: Pad
     val overscroll = rememberGalleryOverscrollEffect(gridState)
     val gridDragged = gridState.interactionSource.collectIsDraggedAsState()
     val today = rememberGalleryToday()
-    val zone = TimeZone.currentSystemDefault()
+    val zone = TimeZoneContext.System.currentTimeZone()
     val sections = remember(state.items, zone, layout.byMonth) { gallerySections(state.items, zone, layout.byMonth) }
+    if (guide != null && previewPosition == null) {
+        GuidePause(sections.isEmpty() || gridState.isScrollInProgress)
+    }
     val ids = remember(sections) { buildList { sections.forEach { section -> section.images.mapTo(this) { it.id } } } }
     val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var selectionHeight by remember { mutableStateOf(0.dp) }
@@ -182,6 +205,10 @@ fun GalleryScreen(onClickGoDetail: (GalleryPosition) -> Unit, paddingValues: Pad
         query?.hasFilters == true -> 120.dp
         else -> 68.dp
     }
+    if (desktop && previewPosition == null && pointer.quickLook == null && !reviewing && query == null) {
+        GalleryCopyTarget(pointer, selectedMedia)
+    }
+    val keyboardScope = rememberCoroutineScope()
     val shortcuts = if (previewPosition == null) Modifier.focusRequester(keyboardFocus)
         .onPreviewKeyEvent { key ->
             val command = key.isCtrlPressed || key.isMetaPressed
@@ -190,6 +217,18 @@ fun GalleryScreen(onClickGoDetail: (GalleryPosition) -> Unit, paddingValues: Pad
                 key.isAltPressed || key.isShiftPressed) return@onPreviewKeyEvent false
             val photo = pointer.focusedPhoto ?: pointer.hoveredPhoto
             val action: () -> Unit = when {
+                desktop && !command && (query == null || selected) && ids.isNotEmpty() &&
+                    key.key in listOf(Key.MoveHome, Key.MoveEnd, Key.PageUp, Key.PageDown) -> ({
+                        val step = gridState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+                        val last = (gridState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                        val target = when (key.key) {
+                            Key.MoveHome -> 0
+                            Key.MoveEnd -> last
+                            Key.PageUp -> gridState.firstVisibleItemIndex - step
+                            else -> gridState.firstVisibleItemIndex + step
+                        }
+                        keyboardScope.launch { gridState.scrollToItem(target.coerceIn(0, last)) }
+                    })
                 desktop && !command && key.key == Key.Spacebar && photo != null && photo in ids &&
                     (query == null || selected || pointer.focusedPhoto != null) -> ({ pointer.quickLook = photo })
                 desktop && command && key.key == Key.F && openSearch != null -> openSearch
@@ -290,6 +329,14 @@ fun GalleryScreen(onClickGoDetail: (GalleryPosition) -> Unit, paddingValues: Pad
                 previous = current
             }
         }
+        val firstVisible = if (guide != null && previewPosition == null) remember(gridState, geometry) {
+            derivedStateOf {
+                gridState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull {
+                    if (it.offset.y + it.size.height / 2 < headerHeight) null
+                    else geometry.firstPhotoInItem(it.index)
+                }
+            }
+        } else null
         val selectSection: (GallerySection) -> Unit = { section ->
             viewModel.selectGroup(section.images.mapTo(mutableSetOf()) { it.id })
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -321,6 +368,7 @@ fun GalleryScreen(onClickGoDetail: (GalleryPosition) -> Unit, paddingValues: Pad
                     .gallerySelectionGesture(gridState, ids, selectedIds, selected,
                         onSelection = { viewModel.replaceSelection(it, keepMode = true) },
                         onFinish = viewModel::finishSelectionGesture,
+                        onPreview = { heldPhoto = it },
                         viewportTranslationY = { overscroll.displacement },
                         obscuredTop = { if (pinnedSection.value != null) headerHeight.toFloat() else 0f },
                         rowPhotoAt = if (layout.keepAspectRatio) geometry::photoAt else null),
@@ -340,7 +388,8 @@ fun GalleryScreen(onClickGoDetail: (GalleryPosition) -> Unit, paddingValues: Pad
                     }
                     galleryPhotos(section, justifiedRows?.getValue(section.key)) { image, frame ->
                         GalleryPhoto(viewModel, image, selected, image.id in selectedIds, pointer, previewOpen,
-                            imageTransition, openImage, frame, preserveAspectRatio = justifiedRows != null)
+                            imageTransition, openImage, frame.guideTarget(Tip.Select, image.id == firstVisible?.value),
+                            preserveAspectRatio = justifiedRows != null)
                     }
                 }
             }
@@ -362,6 +411,16 @@ fun GalleryScreen(onClickGoDetail: (GalleryPosition) -> Unit, paddingValues: Pad
             onSubmit = { confirmHidden = false; viewModel.setHiddenMode(true) },
             onDismiss = { confirmHidden = false })
         if (cacheSettings) CacheSettingsSheet { cacheSettings = false }
+        heldPhoto?.let { id ->
+            val photo = state.items.firstOrNull { it.id == id } as? ImageFavoriteUi.Base
+            if (photo != null) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .70f))
+                    .safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
+                    AsyncImage(rememberGalleryImageRequest(photo, GalleryDecode.Preview),
+                        galleryImageDescription(photo), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                }
+            }
+        }
         pointer.quickLook?.let { id ->
             val photos = remember(sections) { sections.flatMap { it.images } }
             val index = photos.indexOfFirst { it.id == id }
@@ -457,5 +516,17 @@ fun GalleryScreen(onClickGoDetail: (GalleryPosition) -> Unit, paddingValues: Pad
             modifier = Modifier.fillMaxWidth().padding(top = paddingValues.calculateTopPadding()).height(hiddenBar)) {
             Text(stringResource(Res.string.gallery_leave_hidden))
         }
+    }
+}
+
+
+@Composable
+private fun GalleryCopyTarget(pointer: GalleryPointer, selected: List<ImageFavoriteUi>) {
+    val transfer = LocalDesktopTransfer.current ?: return
+    val image = if (selected.isNotEmpty()) selected.singleOrNull()
+        else pointer.focusedImage ?: pointer.hoveredImage
+    if (image is ImageFavoriteUi.Base) DisposableEffect(transfer, image.imageUrl) {
+        val release = transfer.activate(image.imageUrl)
+        onDispose(release)
     }
 }

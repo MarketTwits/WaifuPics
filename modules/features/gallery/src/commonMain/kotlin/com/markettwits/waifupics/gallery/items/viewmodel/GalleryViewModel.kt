@@ -3,6 +3,8 @@ package com.markettwits.waifupics.gallery.items.viewmodel
 import com.markettwits.image_action.api.ImageBatch
 import com.markettwits.image_action.api.ImageTooLarge
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.yield
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.markettwits.cache.image.FavoriteAlbum
@@ -24,6 +26,8 @@ import kotlinx.coroutines.launch
 import com.markettwits.waifupics.gallery.galleryIoDispatcher
 import com.markettwits.waifupics.gallery.items.model.identity
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Deferred
 import com.markettwits.image_action.api.ImageIntentAction
 import com.markettwits.waifupics.communication.StateCommunication
 import com.markettwits.waifupics.gallery.common.GalleryRepository
@@ -135,7 +139,13 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
         override var viewportPhotoId: Int? = null
         private val albumsReady = MutableStateFlow(false)
         private var albumSnapshot = emptyList<FavoriteAlbum>()
-        private var index = GallerySearch(ImageFavoriteUiState.Loading)
+        private class SectionIndex(
+            val hiddenCount: Int, val collections: GalleryCollections, val search: GallerySearch
+        )
+
+        private var requestedCollection: String? = null
+        private var index: Deferred<SectionIndex>? = null
+        private var searchJob: Job? = null
         private var reader: Job? = null
         private var available = emptyMap<Int, ImageFavoriteUi.Base>()
 
@@ -147,15 +157,23 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
             library.value = GalleryCollections()
             viewportPhotoId = null
             clearAlbumUndo()
+            clearVisibleSection()
             hidden.value = enabled
-            publish(allImages.state().value)
+            publish(allImages.state().value, null)
         }
 
         override fun openCollection(key: String?) {
             viewportPhotoId = null
             clearSelection()
             searchQuery.value = null
+            clearVisibleSection()
             publish(allImages.state().value, key)
+        }
+
+        private fun clearVisibleSection() {
+            searchJob?.cancel()
+            available = emptyMap()
+            galleryCommunication.map(ImageFavoriteUiState.Loading)
         }
 
         private val albumWrites = Mutex()
@@ -209,25 +227,60 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
             }
         }
 
-        private fun publish(source: ImageFavoriteUiState, key: String? = library.value.active?.key) {
-            count.value = source.items.count { it is ImageFavoriteUi.Protected }
-            val section = source.forSection(hidden.value)
-            val snapshot = galleryCollections(section, albumSnapshot, hidden.value, key, sort = albumSort)
-            library.value = snapshot
-            index = GallerySearch(snapshot.filter(section))
+        private fun publish(source: ImageFavoriteUiState, key: String? = requestedCollection) {
+            requestedCollection = key
+            val showHidden = hidden.value
+            val albums = albumSnapshot
+            val sort = albumSort
+            index?.cancel()
+            // The expensive projection is shared by all edits of the same search.
+            index = viewModelScope.async(Dispatchers.Default) {
+                val hiddenCount = source.items.count { it is ImageFavoriteUi.Protected }
+                val section = source.forSection(showHidden)
+                yield()
+                val snapshot = galleryCollections(section, albums, showHidden, key, sort = sort)
+                yield()
+                SectionIndex(hiddenCount, snapshot, GallerySearch(snapshot.filter(section)))
+            }
             showResults()
         }
 
         override fun search(query: GalleryQuery?) {
             if (query == searchQuery.value) return
             viewportPhotoId = null
+            val typing = !query?.text.isNullOrBlank() && query.text != searchQuery.value?.text
             searchQuery.value = query
-            showResults()
+            showResults(typing)
         }
 
-        private fun showResults() {
-            val visible = index.results(searchQuery.value)
-            available = buildMap { visible.items.forEach { if (it is ImageFavoriteUi.Base) put(it.id, it) } }
+        private fun showResults(typing: Boolean = false) {
+            searchJob?.cancel()
+            val source = index ?: return
+            val query = searchQuery.value
+            searchJob = viewModelScope.launch {
+                val section = source.await()
+                if (source !== index) return@launch
+                count.value = section.hiddenCount
+                library.value = section.collections
+                requestedCollection = section.collections.active?.key
+                if (typing) delay(100)
+                val (visible, byId) = withContext(Dispatchers.Default) {
+                    val results = section.search.results(query)
+                    val map = buildMap {
+                        results.items.forEachIndexed { i, photo ->
+                            if (i % 1024 == 0) yield()
+                            if (photo is ImageFavoriteUi.Base) put(photo.id, photo)
+                        }
+                    }
+                    results to map
+                }
+                if (source !== index || query != searchQuery.value) return@launch
+                applyResults(visible, byId)
+            }
+        }
+
+        private fun applyResults(visible: ImageFavoriteUiState, byId: Map<Int, ImageFavoriteUi.Base>) {
+            available = byId
             galleryCommunication.map(visible)
             val previous = selectedPhotoState()
             if (previous.isNotEmpty()) {
@@ -306,15 +359,22 @@ interface GalleryViewModel : StateCommunication.State<ImageFavoriteUiState> {
             allImages.state().first { it !is ImageFavoriteUiState.Loading }
             if (hidden.value || detailCommunication.state().value !== ImageFavoriteUi.Initial) return false
             openCollection(bookmark.collection)
-            if (library.value.active?.key != bookmark.collection) return false
             search(bookmark.query)
+            // The second store may republish the same section while its index is being built.
+            do {
+                val restoration = searchJob
+                restoration?.join()
+                if (hidden.value || requestedCollection != bookmark.collection ||
+                    searchQuery.value != bookmark.query || detailCommunication.state().value !== ImageFavoriteUi.Initial
+                ) return false
+            } while (restoration !== searchJob)
             val photo = available[bookmark.id]?.takeIf(bookmark::matches) ?: return false
             return toDetail(photo, state().value)
         }
 
         override fun toDetail(image: ImageFavoriteUi.Base, source: ImageFavoriteUiState): Boolean {
             // A tap on the outgoing grid can arrive after the next album was published.
-            if (state().value != source || available[image.id] != image) return false
+            if (searchJob?.isActive == true || state().value != source || available[image.id] != image) return false
             detailCommunication.map(image)
             return true
         }

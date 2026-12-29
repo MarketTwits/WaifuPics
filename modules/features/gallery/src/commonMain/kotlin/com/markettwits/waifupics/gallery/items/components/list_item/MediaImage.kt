@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.markettwits.waifupics.gallery.common.rememberGalleryImageRequest
+import com.markettwits.waifupics.gallery.common.placeholder
 import com.markettwits.waifupics.gallery.items.components.picker.CheckBox
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import com.markettwits.waifupics.gallery.items.components.animations.GalleryImageTransition
@@ -78,7 +79,7 @@ internal fun MediaImage(image: ImageFavoriteUi, selectionState: Boolean,
                         scaleY = hoverZoom.value
                     })
                     .then(if (inset > 0.dp) Modifier.clip(shape) else Modifier)
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(image.placeholder(MaterialTheme.colorScheme.surfaceContainer))
                     .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
                 contentScale = when {
                     preserveAspectRatio -> if (allowUpscaling) ContentScale.Fit else ContentScale.Inside

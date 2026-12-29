@@ -1,5 +1,6 @@
 package com.markettwits.waifupics.gallery.item.components.topbar
 
+import com.markettwits.core_ui.components.guide.*
 import com.markettwits.core_ui.components.image.DesktopArtworkState
 import com.markettwits.core_ui.components.image.ArtworkScaleMenu
 import androidx.compose.animation.AnimatedVisibility
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.animation.Crossfade
 import com.markettwits.core_ui.components.design.WaifuHint
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
@@ -89,7 +91,9 @@ internal fun BoxScope.TopBarScreenImage(
                 }
             } else Column(title) {
                 Text(createdDate, color = foreground, style = MaterialTheme.typography.titleMedium)
-                Text(counter, color = foreground.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+                Crossfade(counter, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "Photo position") {
+                    Text(it, color = foreground.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (desktopArtwork != null) ArtworkScaleMenu(desktopArtwork)
             else if (onToggleZoom != null) {
@@ -102,7 +106,7 @@ internal fun BoxScope.TopBarScreenImage(
                 }
             }
             WaifuHint(stringResource(Res.string.image_information)) {
-                IconButton(onClick = onClickInformation, enabled = informationEnabled) {
+                IconButton(onClick = onClickInformation, modifier = Modifier.guideTarget(Tip.Info), enabled = informationEnabled) {
                     Icon(Icons.Default.MoreVert, stringResource(Res.string.image_information), Modifier.size(22.dp),
                         tint = foreground.copy(alpha = if (informationEnabled) 1f else 0.4f))
                 }

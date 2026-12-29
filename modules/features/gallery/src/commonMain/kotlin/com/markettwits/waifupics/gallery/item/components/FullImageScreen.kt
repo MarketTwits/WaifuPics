@@ -1,5 +1,7 @@
 package com.markettwits.waifupics.gallery.item.components
 
+import com.markettwits.core_ui.components.guide.*
+import com.markettwits.image_action.api.OriginalRequests
 import com.markettwits.cache.image.ImageFavoriteCache
 import com.markettwits.core_ui.components.image.DesktopArtworkState
 import com.markettwits.core_ui.components.image.artworkBackdrop
@@ -10,6 +12,11 @@ import waifupics.modules.features.gallery.generated.resources.gallery_retry
 import waifupics.modules.features.gallery.generated.resources.gallery_too_large
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.markettwits.core_ui.components.design.WaifuBackHandler
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -67,6 +74,8 @@ import com.markettwits.waifupics.gallery.items.model.ViewerSession
 import androidx.compose.material3.CircularProgressIndicator
 import com.markettwits.waifupics.gallery.items.viewmodel.GalleryViewModel
 import kotlin.math.abs
+import com.markettwits.core_ui.components.image.viewerIdleTimeout
+import com.markettwits.core_ui.components.image.ZoomIndicator
 
 @Composable
 fun ImageScreenFull(modifier: Modifier = Modifier,
@@ -99,6 +108,8 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
     var showInfo by remember { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
     val images = remember(source.items) { source.items.filterIsInstance<ImageFavoriteUi.Base>() }
+    var comparison by remember(images) { mutableStateOf(false) }
+    var interval by remember(images) { mutableIntStateOf(0) }
     val isCurrent by rememberUpdatedState(isCurrentDestination)
     var focus by remember { mutableStateOf(currentImage as? ImageFavoriteUi.Base) }
     var previousIndex by remember { mutableStateOf<Int?>(null) }
@@ -121,6 +132,8 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
     val albumSwipe = swipe.takeIf { album != null }
     val reportImage by rememberUpdatedState(onCurrentImageChanged)
     val pop by rememberUpdatedState(onClickPop)
+    val guide = LocalGuide.current
+    val guiding = guide?.showing == true
     val close: () -> Unit = {
         if (!navigatingBack && isCurrent()) {
             navigatingBack = true
@@ -168,6 +181,9 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
     if (targetIndex == null) return
     val actionSnackbar = LocalWaifuSnackbar.current
     WaifuImageLinkFeedback(viewModel.imageLinksCopied, actionSnackbar)
+    LaunchedEffect(viewModel) {
+        viewModel.imagesCopied.collect { actionSnackbar.showSnackbar("Image copied") }
+    }
     val saveFailed = stringResource(Res.string.gallery_save_failed)
     val shareFailed = stringResource(Res.string.gallery_share_failed)
     val useAsFailed = stringResource(Res.string.gallery_use_as_failed)
@@ -177,6 +193,7 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
         viewModel.actionFailures.collectLatest { failure ->
             if (currentImage.id != failure.imageId) return@collectLatest
             val message = when (failure.action) {
+                ImageAction.Copy -> "Can’t copy this image. Try saving the original."
                 ImageAction.Save -> saveFailed
                 ImageAction.Share, ImageAction.ShareLink -> shareFailed
                 ImageAction.UseAs -> useAsFailed
@@ -185,6 +202,7 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
             else if (actionSnackbar.showSnackbar(message, retry) == SnackbarResult.ActionPerformed &&
                 viewModel.currentImage().value.id == failure.imageId) {
                 when (failure.action) {
+                    ImageAction.Copy -> viewModel.onClickCopyImage()
                     ImageAction.Save -> viewModel.onClickSaveToGallery()
                     ImageAction.Share -> viewModel.onClickShareImage()
                     ImageAction.ShareLink -> viewModel.onClickShareLink()
@@ -194,17 +212,42 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
         }
     }
     // When the toolbar disappears, its focused menu button leaves the composition.
-    LaunchedEffect(matte, artwork != null && showUI) {
-        if (matte) focusRequester.requestFocus()
+    LaunchedEffect(matte, artwork != null && showUI, guiding) {
+        if (matte && !guiding) focusRequester.requestFocus()
     }
     val page = pagerState.currentPage.coerceIn(images.indices)
     val displayedIndex = previewIndex?.coerceIn(images.indices) ?: page
     val displayed = images[displayedIndex]
     val busy = imageTransition?.running == true || navigatingBack
-    val controlsVisible = showUI && !swipe.moving && !busy
+    val playing = interval > 0
+    fun stopPlayback() {
+        interval = 0
+        showUI = true
+    }
+    if (playing) {
+        val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+        WaifuBackHandler(onBack = ::stopPlayback)
+        LaunchedEffect(interval, lifecycle, visible) {
+            if (lifecycle != Lifecycle.State.RESUMED || !visible) {
+                stopPlayback()
+                return@LaunchedEffect
+            }
+            activeZoom?.changeScaleAtCenter(1f, tween(160))
+            while (isCurrent() && pages.size > 1) {
+                delay(interval * 1000L)
+                if (!isCurrent() || pages.size < 2) break
+                val next = (pagerState.currentPage + 1) % pages.size
+                if (next == 0) pagerState.scrollToPage(next) else pagerState.animateScrollToPage(next)
+            }
+        }
+    }
+    val controlsVisible = showUI && !swipe.moving && !busy && !playing
     LaunchedEffect(page, activeZoom?.scale?.let { it > 1.01f } == true) { swipe.reset() }
     val keyboard = if (matte) Modifier.focusRequester(focusRequester).onPreviewKeyEvent { event ->
-        if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed ||
+        if (playing) {
+            if (event.type == KeyEventType.KeyUp) stopPlayback()
+            true
+        } else if (comparison || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed ||
             showInfo || showAlbums || showShare || actionInProgress != null) false
         else if (event.type != KeyEventType.KeyUp) {
             artwork != null && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)
@@ -223,9 +266,16 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
                 }
                 true
             }
-            Key.DirectionLeft, Key.DirectionRight -> {
+            Key.MoveHome, Key.MoveEnd -> {
+                if (!busy && previewIndex == null) {
+                    val target = if (event.key == Key.MoveHome) 0 else images.lastIndex
+                    scope.launch { pagerState.scrollToPage(target) }
+                }
+                true
+            }
+            Key.DirectionLeft, Key.DirectionRight, Key.PageUp, Key.PageDown -> {
                 if (!busy && previewIndex == null && (artwork != null || activeZoom?.scale == 1f)) {
-                    val step = if (event.key == Key.DirectionLeft) -1 else 1
+                    val step = if (event.key == Key.DirectionLeft || event.key == Key.PageUp) -1 else 1
                     val target = (page + step).coerceIn(images.indices)
                     if (target != page) scope.launch { pagerState.animateScrollToPage(target) }
                     true
@@ -234,7 +284,19 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
             else -> false
         }
     }.focusable() else Modifier
-    BoxWithConstraints(modifier.fillMaxSize().then(keyboard)) {
+    val canGuide = visible && controlsVisible && !comparison && !showInfo && !showAlbums && !showShare &&
+        previewIndex == null && !pagerState.isScrollInProgress && actionInProgress == null
+    if (guide != null) {
+        val zoomed = (activeZoom?.scale ?: 1f) > 1.01f
+        GuidePause(!canGuide || zoomed)
+        LaunchedEffect(guide, zoomed, showInfo) {
+            if (zoomed) guide.learned(Tip.Zoom)
+            if (showInfo) guide.learned(Tip.Info)
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxSize().then(keyboard).viewerIdleTimeout(displayed.id,
+        canGuide && !guiding
+    ) { showUI = false }) {
         if (albumSwipe?.moving == true) {
             Box(Modifier.fillMaxSize().clearAndSetSemantics { }) {
                 previousScreen()
@@ -242,8 +304,7 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
                 Box(Modifier.matchParentSize().pointerInput(Unit) {})
             }
         }
-        val backdrop = if (artwork != null) Modifier.artworkBackdrop(displayed.metadata?.colorPalette)
-            else Modifier.background(if (matte) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.background)
+        val backdrop = Modifier.artworkBackdrop(displayed.metadata?.colorPalette)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = albumSwipe?.backdropAlpha ?: 1f }.then(backdrop))
         val showFilmstrip = maxHeight >= 440.dp
         val artworkInsets = if (matte && (artwork == null || showUI)) Modifier.padding(horizontal = 16.dp).padding(
@@ -252,7 +313,7 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
         // Retry failed neighbours and strip thumbnails as well as the visible original.
         var retryGeneration by remember { mutableIntStateOf(0) }
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize().then(artworkInsets), pageSpacing = 12.dp,
-            beyondViewportPageCount = 1, userScrollEnabled = !busy && previewIndex == null,
+            beyondViewportPageCount = OriginalRequests.prefetch.collectAsState().value.neighbours, userScrollEnabled = !busy && !playing && !comparison && previewIndex == null,
             flingBehavior = PagerDefaults.flingBehavior(pagerState), key = { pages.getOrNull(it)?.id ?: "removed-$it" }) { index ->
             val image = pages.getOrNull(index) ?: return@HorizontalPager
             val zoom = rememberZoomState(maxScale = if (artwork == null) 8f else 25f)
@@ -262,7 +323,10 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
                 onDispose { if (activeZoom === zoom) activeZoom = null }
             }
             val canDismiss = active && !busy && previewIndex == null && zoom.scale <= 1.01f
-            val gesture = if (active) Modifier.dismissImage(swipe, canDismiss, close, fadeArtwork = albumSwipe == null) else Modifier
+            val gesture = if (active) Modifier.dismissImage(swipe, canDismiss, {
+                guide?.learned(Tip.Close)
+                close()
+            }, fadeArtwork = albumSwipe == null) else Modifier
             ZoomablePagerImage(image, zoom, showUI, active,
                 retryGeneration = retryGeneration, onRetry = { retryGeneration++ },
                 original = index == pagerState.settledPage,
@@ -282,6 +346,7 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
                     original = false, resetZoom = false, dismissing = false, imageTransition = null, desktopArtwork = artwork, onItemClick = {})
             }
         }
+        if (!busy && !swipe.moving) ZoomIndicator(activeZoom?.scale ?: 1f)
         TopBarScreenImage(showUI = controlsVisible, createdDate = displayed.created,
             compact = !showFilmstrip && maxWidth >= 520.dp,
             position = displayedIndex + 1, total = images.size,
@@ -317,7 +382,19 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
                 if (album != null) gallery.removeFromAlbum(listOf(displayed)) else viewModel.onClickDelete()
             }, onClickShareImage = { showShare = true },
             onHeightChanged = onBottomOverlayHeightChanged, matte = matte, showFilmstrip = showFilmstrip)
+        if (playing) Box(Modifier.fillMaxSize().clickable(onClickLabel = "Stop slideshow", onClick = ::stopPlayback))
+        if (comparison && images.size > 1) ComparePhotos(images, page) { comparison = false }
         if (showInfo) InfoImageBottomSheet(
+            multiple = images.size > 1,
+            onCopy = viewModel::onClickCopyImage,
+            onCompare = { if (images.size > 1) comparison = true },
+            onPlay = { seconds ->
+                if (images.size > 1 && isCurrent()) {
+                    navigationJob?.cancel()
+                    showUI = false
+                    interval = seconds
+                }
+            },
             onShare = { showShare = true },
             onSave = viewModel::onClickSaveToGallery,
             onAlbums = { showAlbums = true },
@@ -338,6 +415,7 @@ fun ImageScreenFull(modifier: Modifier = Modifier,
             onShareLink = viewModel::onClickShareLink
         )
         when (actionInProgress) {
+            ImageAction.Copy -> WaifuImagePreparationDialog(title = "Copying original…", onCancel = viewModel::cancelImagePreparation)
             ImageAction.Save -> WaifuImagePreparationDialog(saving = true, onCancel = viewModel::cancelImagePreparation)
             ImageAction.Share -> WaifuImagePreparationDialog(onCancel = viewModel::cancelImagePreparation)
             else -> Unit

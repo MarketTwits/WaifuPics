@@ -2,6 +2,7 @@ package com.markettwits.waifupics.gallery.items.model
 
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlin.test.*
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -17,7 +18,7 @@ class GalleryTimelineTest {
             photo(1, "2026-10-08T16:59:00Z", "wrong"),
             photo(2, "2026-10-08T17:01:00Z", "wrong"),
             photo(3, "2026-10-09T06:00:00Z", "wrong")
-        ), TimeZone.of("UTC+07:00"))
+        ), TimeZoneContext.System.get("UTC+07:00"))
         assertEquals(listOf(LocalDate(2026, 10, 9), LocalDate(2026, 10, 8)), sections.map { it.date })
         assertEquals(listOf(2, 3), sections.first().images.map { it.id })
         assertEquals(listOf(1), sections.last().images.map { it.id })

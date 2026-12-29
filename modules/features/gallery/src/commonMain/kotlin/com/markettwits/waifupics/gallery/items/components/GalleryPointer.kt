@@ -28,8 +28,10 @@ import waifupics.modules.features.gallery.generated.resources.*
 internal data class GalleryDrop(val target: FavoriteAlbum, val source: FavoriteAlbum?, val members: Set<AlbumMember>)
 
 internal class GalleryPointer {
-    var hoveredPhoto: Int? = null
-    var focusedPhoto: Int? = null
+    val hoveredPhoto get() = hoveredImage?.id
+    var hoveredImage by mutableStateOf<ImageFavoriteUi?>(null)
+    val focusedPhoto get() = focusedImage?.id
+    var focusedImage by mutableStateOf<ImageFavoriteUi?>(null)
     var quickLook by mutableStateOf<Int?>(null)
     var menu by mutableStateOf<Pair<Int, Offset>?>(null)
     var drop by mutableStateOf<GalleryDrop?>(null)

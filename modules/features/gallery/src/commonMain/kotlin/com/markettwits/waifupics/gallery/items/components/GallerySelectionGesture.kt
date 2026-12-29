@@ -74,6 +74,7 @@ internal fun Modifier.gallerySelectionGesture(
     selectionMode: Boolean,
     onSelection: (Set<Int>) -> Unit,
     onFinish: () -> Unit,
+    onPreview: (Int?) -> Unit,
     viewportTranslationY: () -> Float = { 0f },
     obscuredTop: () -> Float = { 0f },
     rowPhotoAt: ((Int, Float, Float) -> Int?)? = null
@@ -82,6 +83,7 @@ internal fun Modifier.gallerySelectionGesture(
     val currentSelection by rememberUpdatedState(selectedIds)
     val currentMode by rememberUpdatedState(selectionMode)
     val changeSelection by rememberUpdatedState(onSelection)
+    val preview by rememberUpdatedState(onPreview)
     val finishSelection by rememberUpdatedState(onFinish)
     val translationY by rememberUpdatedState(viewportTranslationY)
     val currentObscuredTop by rememberUpdatedState(obscuredTop)
@@ -120,10 +122,23 @@ internal fun Modifier.gallerySelectionGesture(
                 update(anchor)
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 update(photoAt(position))
+                // Keep the existing long press and drag. A longer stationary hold peeks
+                // without leaving an accidental selection when the finger is released.
+                var peeking = false
+                val slop = viewConfiguration.touchSlop
+                val hold = if (startedInSelectionMode) null else gestureScope.launch {
+                    kotlinx.coroutines.delay(550)
+                    if (lastId == anchor && (position - down.position).getDistance() <= slop) {
+                        peeking = true
+                        changeSelection(baseline)
+                        preview(anchor)
+                    }
+                }
                 val autoScroll = gestureScope.launch {
                     var previousFrame = 0L
                     while (isActive) {
                         val frame = withFrameNanos { it }
+                        if (peeking || (position - down.position).getDistance() <= slop) continue
                         val seconds = if (previousFrame == 0L) 0f else ((frame - previousFrame) / 1_000_000_000f).coerceAtMost(0.05f)
                         previousFrame = frame
                         val info = state.layoutInfo
@@ -150,11 +165,14 @@ internal fun Modifier.gallerySelectionGesture(
                         }
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         position = change.position
-                        update(photoAt(position, clampToContent = true))
+                        if ((position - down.position).getDistance() > slop) hold?.cancel()
+                        if (!peeking) update(photoAt(position, clampToContent = true))
                         change.consume()
                         if (!change.pressed) break
                     }
                 } finally {
+                    hold?.cancel()
+                    if (peeking) preview(null)
                     autoScroll.cancel()
                     finishSelection()
                 }

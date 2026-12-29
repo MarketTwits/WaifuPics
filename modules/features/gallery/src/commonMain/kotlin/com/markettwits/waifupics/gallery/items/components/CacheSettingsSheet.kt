@@ -119,7 +119,10 @@ internal fun CacheSettingsSheet(onDismiss: () -> Unit) {
                 }
             }
             if (failed) Text(stringResource(Res.string.gallery_cache_error), color = MaterialTheme.colorScheme.error)
-            OutlinedButton(onClick = { runAction { cache.refresh(clear = true) } }, enabled = !busy) {
+            OutlinedButton(onClick = { runAction {
+                settings.updateSettings { it.copy(lastSafePhoto = null) }
+                cache.refresh(clear = true)
+            } }, enabled = !busy) {
                 Text(stringResource(Res.string.gallery_cache_clear))
             }
         }

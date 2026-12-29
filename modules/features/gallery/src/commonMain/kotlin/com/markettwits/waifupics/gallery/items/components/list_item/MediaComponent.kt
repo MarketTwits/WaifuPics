@@ -45,12 +45,12 @@ internal fun MediaComponent(
     val hovered = interactions?.collectIsHoveredAsState()?.value == true
     val desktop = LocalDesktopShortcuts.current
     if (desktop && pointer != null) {
-        DisposableEffect(pointer, media.id, focused, hovered) {
-            if (focused) pointer.focusedPhoto = media.id
-            if (hovered) pointer.hoveredPhoto = media.id
+        DisposableEffect(pointer, media, focused, hovered) {
+            if (focused) pointer.focusedImage = media
+            if (hovered) pointer.hoveredImage = media
             onDispose {
-                if (pointer.focusedPhoto == media.id) pointer.focusedPhoto = null
-                if (pointer.hoveredPhoto == media.id) pointer.hoveredPhoto = null
+                if (pointer.focusedPhoto == media.id) pointer.focusedImage = null
+                if (pointer.hoveredPhoto == media.id) pointer.hoveredImage = null
             }
         }
     }

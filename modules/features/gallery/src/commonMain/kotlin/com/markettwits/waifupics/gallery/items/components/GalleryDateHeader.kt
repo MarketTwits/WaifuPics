@@ -1,5 +1,6 @@
 package com.markettwits.waifupics.gallery.items.components
 
+import com.markettwits.core_ui.components.guide.*
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,7 +31,7 @@ import com.markettwits.theme.components.WaifuSize
 import kotlinx.coroutines.delay
 import com.markettwits.waifupics.gallery.items.model.GallerySection
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
@@ -41,9 +42,9 @@ import kotlin.time.ExperimentalTime
 @OptIn(ExperimentalTime::class)
 @Composable
 internal fun rememberGalleryToday(): LocalDate {
-    val today by produceState(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date) {
+    val today by produceState(Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date) {
         while (true) {
-            value = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            value = Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
             delay(60_000)
         }
     }
@@ -121,7 +122,7 @@ internal fun GalleryDateHeader(label: String, count: Int, selectedCount: Int,
                 val description = stringResource(Res.string.gallery_search)
                 val interaction = remember { MutableInteractionSource() }
                 GalleryHeaderControl(interaction,
-                    Modifier.clickable(interactionSource = interaction, indication = null,
+                    Modifier.guideTarget(Tip.Search).clickable(interactionSource = interaction, indication = null,
                         role = Role.Button, onClick = onSearch).semantics { contentDescription = description }) {
                     Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

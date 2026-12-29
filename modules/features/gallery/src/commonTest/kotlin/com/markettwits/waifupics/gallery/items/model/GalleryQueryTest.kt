@@ -1,5 +1,10 @@
 package com.markettwits.waifupics.gallery.items.model
 
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.yield
+import kotlin.time.measureTime
 import com.markettwits.cache.image.FavoriteImageMetadata
 import com.markettwits.waifupics.gallery.items.components.pinchColumns
 import com.markettwits.waifupics.gallery.items.viewmodel.forSection
@@ -16,9 +21,24 @@ class GalleryQueryTest {
     private val square = legacy.copy(id = 48, width = 512, height = 512)
     private val section = ImageFavoriteUiState.Base(listOf(first, second, legacy, square))
     private val index = GallerySearch(section)
-    private fun ids(query: GalleryQuery) = index.results(query).items.map { it.id }
+    private suspend fun ids(query: GalleryQuery) = index.results(query).items.map { it.id }
 
-    @Test fun combinesTextFieldsIgnoringCaseAndWhitespace() {
+    @Test fun largeLibraryCancelsThenReusesTheIndex() = runTest {
+        for (size in listOf(50_000, 100_000)) {
+            val photos = List(size) { first.copy(id = it) }
+            val large = GallerySearch(ImageFavoriteUiState.Base(photos))
+            val obsolete = launch { large.results(GalleryQuery("moon")) }
+            yield()
+            obsolete.cancelAndJoin()
+            assertTrue(obsolete.isCancelled)
+            val query = GalleryQuery("Мира ${size - 1}")
+            val cold = measureTime { assertEquals(photos.last(), large.results(query).items.single()) }
+            val warm = measureTime { assertEquals(size, large.results(GalleryQuery("moon")).items.size) }
+            println("Gallery $size cold=$cold warm=$warm")
+        }
+    }
+
+    @Test fun combinesTextFieldsIgnoringCaseAndWhitespace() = runTest {
         assertEquals(listOf(20), ids(GalleryQuery("  МИра  sky  EXAMPLE.COM  ")))
         assertEquals(listOf(20, 33), ids(GalleryQuery("MOON")))
         assertEquals(listOf(33), ids(GalleryQuery("12.08.2026 2160×1080")))
@@ -27,7 +47,7 @@ class GalleryQueryTest {
         assertSame(section, index.results(GalleryQuery("   ")))
     }
 
-    @Test fun allFiltersMustMatchAndMissingMetadataDoesNotMatch() {
+    @Test fun allFiltersMustMatchAndMissingMetadataDoesNotMatch() = runTest {
         assertEquals(listOf(20), ids(GalleryQuery("moon", GalleryOrientation.Portrait, 1440, GalleryColor.Blue)))
         assertEquals(listOf(33), ids(GalleryQuery(minLongEdge = 2160)))
         assertEquals(listOf(48), ids(GalleryQuery(orientation = GalleryOrientation.Square)))
@@ -35,7 +55,7 @@ class GalleryQueryTest {
         assertTrue(ids(GalleryQuery("moon", GalleryOrientation.Landscape, color = GalleryColor.Blue)).isEmpty())
     }
 
-    @Test fun hiddenSectionNeverCrossesTheSearchBoundary() {
+    @Test fun hiddenSectionNeverCrossesTheSearchBoundary() = runTest {
         val secret = ImageFavoriteUi.Protected(37, "hidden", 30, 40, "", true,
             metadata = FavoriteImageMetadata("Private artist"))
         val source = ImageFavoriteUiState.Base(section.items + secret)
@@ -47,7 +67,7 @@ class GalleryQueryTest {
         assertEquals(section.items, public.results(null).items)
     }
 
-    @Test fun filtersDoNotHideReadFailures() {
+    @Test fun filtersDoNotHideReadFailures() = runTest {
         val cached = GallerySearch(ImageFavoriteUiState.Error(listOf(first)))
         assertIs<ImageFavoriteUiState.Error>(cached.results(GalleryQuery("unknown")))
         assertEquals(listOf(first), cached.results(GalleryQuery("moon")).items)
@@ -70,7 +90,7 @@ class GalleryQueryTest {
         assertEquals(2, pinchColumns(3, 6, 1.4f))
     }
 
-    @Test fun recentFiltersHaveInclusiveBoundsAndResetKeepsTypedText() {
+    @Test fun recentFiltersHaveInclusiveBoundsAndResetKeepsTypedText() = runTest {
         val now = 1_700_000_000_000L
         val week = 7L * 86_400_000
         val photos = listOf(first.copy(savedAt = now - week), second.copy(savedAt = now - week - 1),

@@ -39,6 +39,9 @@ interface GalleryScreenViewModel {
 
     fun onClickSaveToGallery()
 
+    fun onClickCopyImage()
+    val imagesCopied: Flow<Unit>
+
     fun onClickShareImage()
 
     fun cancelImagePreparation()
@@ -51,7 +54,7 @@ interface GalleryScreenViewModel {
 
     fun state(): StateFlow<ImageFavoriteUiState>
 
-    enum class ImageAction { Save, Share, ShareLink, UseAs }
+    enum class ImageAction { Save, Share, ShareLink, UseAs, Copy }
 
     class Base(
         private val itemCommunication: DetailCommunication,
@@ -88,6 +91,17 @@ interface GalleryScreenViewModel {
         override fun onClickSaveToGallery() {
             val image = currentImage().value as? ImageFavoriteUi.Base ?: return
             runImageAction(ImageAction.Save) { repository.saveToGallery(image) }
+        }
+
+        private val copies = Channel<Unit>(Channel.CONFLATED)
+        override val imagesCopied = copies.receiveAsFlow()
+
+        override fun onClickCopyImage() {
+            val image = currentImage().value as? ImageFavoriteUi.Base ?: return
+            runImageAction(ImageAction.Copy) {
+                imageIntentAction.copyImage(image.imageUrl)
+                copies.trySend(Unit)
+            }
         }
 
         override fun onClickShareImage() {
