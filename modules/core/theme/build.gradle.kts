@@ -7,6 +7,10 @@ kotlin {
         namespace = "com.markettwits.waifupics.theme"
     }
 
+    sourceSets.configureEach {
+        if (name in setOf("iosMain", "jvmMain", "webMain")) kotlin.srcDir("src/nonAndroidMain/kotlin")
+    }
+
     sourceSets {
         commonMain.dependencies {
             implementation(libs.koin.core)
