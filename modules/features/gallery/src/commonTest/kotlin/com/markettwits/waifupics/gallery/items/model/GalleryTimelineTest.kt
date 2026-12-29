@@ -2,6 +2,7 @@ package com.markettwits.waifupics.gallery.items.model
 
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlin.test.*
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -17,7 +18,7 @@ class GalleryTimelineTest {
             photo(1, "2026-10-08T16:59:00Z", "wrong"),
             photo(2, "2026-10-08T17:01:00Z", "wrong"),
             photo(3, "2026-10-09T06:00:00Z", "wrong")
-        ), TimeZone.of("UTC+07:00"))
+        ), TimeZoneContext.System.get("UTC+07:00"))
         assertEquals(listOf(LocalDate(2026, 10, 9), LocalDate(2026, 10, 8)), sections.map { it.date })
         assertEquals(listOf(2, 3), sections.first().images.map { it.id })
         assertEquals(listOf(1), sections.last().images.map { it.id })
@@ -32,6 +33,24 @@ class GalleryTimelineTest {
         assertEquals(listOf(2, 1, 3, 4, 5), sections.flatMap { it.images }.map { it.id })
         assertNull(sections.last().date)
         assertEquals(2, sections.last().images.size)
+    }
+
+    @Test fun largeCollectionsKeepEveryPhotoReachableAtBothDensities() {
+        for (size in listOf(1000, 5000, 10000)) {
+            val photos = List(size) { photo(it, date = "01.01.2026") }
+            val groups = gallerySections(photos, TimeZone.UTC)
+            for (columns in listOf(2, 6)) {
+                val layout = GalleryScrollGeometry(groups, columns, 48, 100, 8, 8, 16, 720)
+                assertEquals(size, layout.itemForPhoto(size - 1))
+                assertEquals(1, layout.itemForPhoto(0))
+                assertNull(layout.firstPhotoInItem(0))
+                for (id in 0 until size) {
+                    assertEquals(id, layout.nearestPhoto(id + 1, 0f))
+                    assertEquals(id - id % columns, layout.firstPhotoInItem(id + 1))
+                }
+                assertNull(layout.rows.last().photoId((size - 1) % columns + 1))
+            }
+        }
     }
 
     private fun sections() = listOf(

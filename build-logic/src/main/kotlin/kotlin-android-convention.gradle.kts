@@ -6,7 +6,9 @@ import extension.model.ApkConfig.VERSION_NAME
 
 configure<ApplicationExtension> {
 
-    compileSdk = ApkConfig.COMPILE_SDK_VERSION
+    compileSdk {
+        version = release(ApkConfig.COMPILE_SDK_VERSION) { minorApiLevel = ApkConfig.COMPILE_SDK_MINOR }
+    }
 
     defaultConfig {
         minSdk = ApkConfig.MIN_SDK_VERSION

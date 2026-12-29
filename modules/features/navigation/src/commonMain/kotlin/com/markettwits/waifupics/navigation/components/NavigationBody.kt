@@ -3,19 +3,12 @@ package com.markettwits.waifupics.navigation.components
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import com.markettwits.theme.components.WaifuSpacing
 import com.markettwits.theme.components.WaifuSize
@@ -23,9 +16,7 @@ import com.markettwits.waifupics.navigation.model.NavigationItem
 
 @Composable
 fun NavigationBody(modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(0.dp),
-    isDarkTheme: Boolean, selectedTitle: String = "Home", onClick: (NavigationItem) -> Unit,
-    themeSwitchEnabled: Boolean = true, onClickChangeTheme: (Offset?) -> Unit) {
-    var themeButtonCenter by remember { mutableStateOf<Offset?>(null) }
+    selectedTitle: String = "Home", onClick: (NavigationItem) -> Unit) {
     ModalDrawerSheet(modifier = modifier.width(264.dp),
         drawerContainerColor = MaterialTheme.colorScheme.surface,
         drawerContentColor = MaterialTheme.colorScheme.onSurface,
@@ -35,16 +26,11 @@ fun NavigationBody(modifier: Modifier = Modifier, contentPadding: PaddingValues 
             verticalArrangement = Arrangement.spacedBy(WaifuSpacing.small)) {
             Text("Menu", Modifier.padding(horizontal = WaifuSpacing.small),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary)
-            IconButton(onClick = { onClickChangeTheme(themeButtonCenter) },
-                enabled = themeSwitchEnabled,
-                modifier = Modifier.onGloballyPositioned { themeButtonCenter = it.boundsInWindow().center }) {
-                Icon(if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
-                    contentDescription = if (isDarkTheme) "Switch to light theme" else "Switch to dark theme",
-                    modifier = Modifier.size(WaifuSize.overlayIcon), tint = MaterialTheme.colorScheme.primary)
-            }
-            items.forEach { item ->
+            ThemeToggle()
+            navigationItems.forEach { item ->
                 NavigationDrawerItem(
                     label = { Text(item.title, style = MaterialTheme.typography.titleMedium) },
+                    badge = { UpdateBadge(item) },
                     selected = selectedTitle == item.title,
                     onClick = { onClick(item) },
                     shape = MaterialTheme.shapes.medium,
@@ -55,4 +41,14 @@ fun NavigationBody(modifier: Modifier = Modifier, contentPadding: PaddingValues 
     }
 }
 
-private val items = listOf(NavigationItem.Home(), NavigationItem.Favorite(), NavigationItem.About())
+internal val navigationItems = listOf(NavigationItem.Home(), NavigationItem.Favorite(), NavigationItem.About())
+
+val LocalUpdateAvailable = compositionLocalOf { false }
+
+@Composable
+internal fun UpdateBadge(item: NavigationItem) {
+    if (item is NavigationItem.About && LocalUpdateAvailable.current) {
+        Badge(Modifier.size(10.dp).semantics { contentDescription = "Update available" },
+            containerColor = MaterialTheme.colorScheme.primary)
+    }
+}

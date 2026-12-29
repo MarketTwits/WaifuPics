@@ -1,30 +1,16 @@
 package com.markettwits.waifupics
 
 import android.graphics.Color
-import android.os.Build
 import androidx.activity.ComponentActivity
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 
 internal fun ComponentActivity.enableEdgeToEdgeWithSafeArea(isDarkTheme: Boolean, imageViewer: Boolean = false) {
-
-    WindowCompat.setDecorFitsSystemWindows(window, false)
-
-    window.statusBarColor = Color.TRANSPARENT
-    window.navigationBarColor = Color.TRANSPARENT
-
-    val insetsController = WindowInsetsControllerCompat(window, window.decorView)
-
-    if (isDarkTheme || imageViewer) {
-        insetsController.isAppearanceLightStatusBars = false
-        insetsController.isAppearanceLightNavigationBars = false
+    val style = if (isDarkTheme || imageViewer) {
+        SystemBarStyle.dark(Color.TRANSPARENT)
     } else {
-        insetsController.isAppearanceLightStatusBars = true
-        insetsController.isAppearanceLightNavigationBars = true
+        // Older devices lack dark navigation icons and need a contrasting scrim.
+        SystemBarStyle.light(Color.TRANSPARENT, Color.argb(128, 0, 0, 0))
     }
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        window.isNavigationBarContrastEnforced = false
-    }
-
+    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
 }

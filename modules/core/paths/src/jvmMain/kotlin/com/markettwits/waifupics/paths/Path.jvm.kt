@@ -3,7 +3,7 @@ package com.markettwits.waifupics.paths
 import java.io.File
 
 actual fun dataDirectory(appId: String): String {
-    val fileDirectory = File(System.getProperty("user.home"), "Documents/$appId")
+    val fileDirectory = File(System.getProperty("user.home"), ".$appId")
     fileDirectory.mkdirs()
     return fileDirectory.absolutePath
 }

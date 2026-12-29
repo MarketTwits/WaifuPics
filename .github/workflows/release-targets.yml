@@ -51,7 +51,11 @@ jobs:
           -Dorg.gradle.jvmargs='-Xmx5g -Dfile.encoding=UTF-8'
 
   ios:
-    name: iOS release frameworks
+    name: iOS release framework (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [IosArm64, IosSimulatorArm64]
     runs-on: macos-26-intel
     steps:
       - name: Checkout
@@ -71,8 +75,6 @@ jobs:
       - name: Build release frameworks
         run: >-
           ./gradlew
-          :modules:instances:ios:linkReleaseFrameworkIosArm64
-          :modules:instances:ios:linkReleaseFrameworkIosSimulatorArm64
-          --no-configuration-cache
+          :modules:instances:ios:linkReleaseFramework${{ matrix.target }}
           --max-workers=2
           -Dorg.gradle.jvmargs='-Xmx8g -Dfile.encoding=UTF-8'

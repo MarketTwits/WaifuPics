@@ -1,5 +1,14 @@
 <resources>
     <string name="close">Close</string>
+    <string name="image_share_title">Share</string>
+    <string name="image_share_media">Share as image</string>
+    <string name="image_share_media_hint">Send as a photo at its original resolution</string>
+    <string name="image_share_link">Share link</string>
+    <string name="image_share_link_hint">Send a direct link to the original image</string>
+    <string name="image_share_link_copied">Image link copied</string>
+    <string name="image_preparing_share">Preparing to share…</string>
+    <string name="image_preparing_save">Preparing to save…</string>
+    <string name="image_preparation_cancel">Cancel</string>
     <string name="image_author">Artist</string>
     <string name="age_rating">Age rating</string>
     <string name="image_not_provided">Not provided</string>

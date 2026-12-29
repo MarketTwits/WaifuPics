@@ -3,13 +3,15 @@ plugins {
 }
 
 repositories {
-    google()
+    google {
+        content {
+            includeGroupByRegex("androidx[.].*")
+            includeGroupByRegex("com[.]android([.].*)?")
+            includeGroupByRegex("com[.]google[.].*")
+        }
+    }
     mavenCentral()
     gradlePluginPortal()
-    maven("https://maven.pkg.jetbrains.space/kotlin/p/wasm/experimental")
-    maven("https://oss.sonatype.org/content/repositories/snapshots")
-    maven("https://plugins.gradle.org/m2/")
-    maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
 }
 
 

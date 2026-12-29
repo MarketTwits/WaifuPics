@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import com.markettwits.core_ui.components.image.fitArtworkSize
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -38,6 +39,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 
 /**
@@ -121,34 +123,35 @@ class ZoomState(
      *
      * @param size The content size, for example an image size in pixel.
      */
-    fun setContentSize(size: Size) {
-        if (!size.validPixels() || contentSize == size) return
+    fun setContentSize(size: Size, allowUpscaling: Boolean = true) {
+        if (!size.validPixels() || (contentSize == size && this.allowUpscaling == allowUpscaling)) return
         contentSize = size
+        this.allowUpscaling = allowUpscaling
         doubleTapStage = if (abs(scale - 1f) < 0.001f) ImageZoomStage.Fit else ImageZoomStage.Gesture
         stopMotion()
         updateFitContentSize()
     }
 
+    /** Keep the same physical magnification when the fitted frame changes under a zoomed photo. */
+    internal suspend fun resizeArtwork(frame: Size) {
+        if (!frame.validPixels()) return
+        val target = if (scale > 1f && contentSize.validPixels())
+            (scale * contentSize.width / frame.width).coerceIn(1f, maxScale) else 1f
+        setContentSize(frame, allowUpscaling = false)
+        if (target == scale) return
+        _scale.snapTo(target)
+        updateFitContentSize()
+        doubleTapStage = if (target == 1f) ImageZoomStage.Fit else ImageZoomStage.Gesture
+    }
+
+    private var allowUpscaling = true
     private var fitContentSize = Size.Zero
+
     private fun updateFitContentSize() {
-        if (!layoutSize.validPixels()) {
-            fitContentSize = Size.Zero
-            return
-        }
-
-        if (!contentSize.validPixels()) {
-            fitContentSize = layoutSize
-            return
-        }
-
-        val contentAspectRatio = contentSize.width / contentSize.height
-        val layoutAspectRatio = layoutSize.width / layoutSize.height
-
-        fitContentSize = if (contentAspectRatio > layoutAspectRatio) {
-            contentSize * (layoutSize.width / contentSize.width)
-        } else {
-            contentSize * (layoutSize.height / contentSize.height)
-        }
+        fitContentSize = fitArtworkSize(contentSize, layoutSize, allowUpscaling)
+        val bounds = calculateNewBounds(scale)
+        _offsetX.updateBounds(bounds.left, bounds.right)
+        _offsetY.updateBounds(bounds.top, bounds.bottom)
     }
 
     /** Reset the scale and the offsets. */
@@ -192,6 +195,23 @@ class ZoomState(
             }
         }
         return willChange
+    }
+
+    // Precision devices can send several events before the next animation frame.
+    // Apply each delta immediately so later events start from the updated scale.
+    internal suspend fun applyWheelDelta(delta: Float, position: Offset) {
+        if (!delta.isFinite() || delta == 0f || !position.x.isFinite() || !position.y.isFinite()) return
+        val target = (scale * exp(-delta.coerceIn(-4f, 4f) * .16f)).coerceIn(1f, maxScale)
+        if (target == scale) return
+        stopMotion()
+        doubleTapStage = if (target == 1f) ImageZoomStage.Fit else ImageZoomStage.Gesture
+        val offset = calculateNewOffset(target, position, Offset.Zero)
+        val bounds = calculateNewBounds(target)
+        _offsetX.updateBounds(bounds.left, bounds.right)
+        _offsetY.updateBounds(bounds.top, bounds.bottom)
+        _offsetX.snapTo(offset.x)
+        _offsetY.snapTo(offset.y)
+        _scale.snapTo(target)
     }
 
     internal suspend fun applyGesture(
@@ -245,9 +265,12 @@ class ZoomState(
         animateScale(targetScale, position, animationSpec)
     }
 
+    suspend fun changeScaleAtCenter(targetScale: Float, animationSpec: AnimationSpec<Float> = spring()) =
+        changeScale(targetScale, Offset(layoutSize.width / 2f, layoutSize.height / 2f), animationSpec)
+
     /** Geometry-aware zoom. Matching stages are skipped; a manual transform returns to fit. */
     suspend fun zoomOnDoubleTap(position: Offset) {
-        val geometry = ImageZoomGeometry.calculate(layoutSize, contentSize, maxScale) ?: return
+        val geometry = ImageZoomGeometry.calculate(layoutSize, contentSize, maxScale, allowUpscaling) ?: return
         val next = geometry.nextStage(doubleTapStage, scale) ?: return
         doubleTapStage = next
         animateScale(geometry.scale(next), position, tween(250, easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)))
@@ -293,6 +316,16 @@ class ZoomState(
         val boundX = max((newSize.width - layoutSize.width), 0f) * 0.5f
         val boundY = max((newSize.height - layoutSize.height), 0f) * 0.5f
         return Rect(-boundX, -boundY, boundX, boundY)
+    }
+
+    internal suspend fun finishGesture(snapBack: Boolean) {
+        when {
+            snapBack || scale < 1f -> changeScaleAtCenter(1f)
+            // Reciprocal pinch deltas can leave a scale just above 1. The image
+            // looks fitted, but the next drag would still be consumed as a pan.
+            scale > 1f && scale <= 1.01f -> reset()
+            else -> startFling()
+        }
     }
 
     internal suspend fun startFling() {

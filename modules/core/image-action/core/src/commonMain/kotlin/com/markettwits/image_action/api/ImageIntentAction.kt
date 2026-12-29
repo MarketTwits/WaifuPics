@@ -7,20 +7,22 @@ interface ImageIntentAction {
      */
     interface ShareImage : ImageIntentAction {
 
-        /**
-         * Shares multiple images.
-         *
-         * @param imagePath List of image paths to share.
-         */
-        suspend fun shareImage(imagePath: List<String>)
+        /** Copy the original image, never its URL. */
+        suspend fun copyImage(imageUrl: String) {
+            throw UnsupportedOperationException("Image clipboard unavailable")
+        }
 
-        /**
-         * Shares a single image.
-         *
-         * @param imagePath Path of the image to share.
-         */
+        /** Shares one original as image media. */
         suspend fun shareImage(imagePath: String)
+
+        /** Shares the selected originals as image media in one operation. */
+        suspend fun shareImages(imagePaths: List<String>)
+
+        /** Shares the original image URL or copies it when system sharing is unavailable. */
+        suspend fun shareImageLink(imageUrl: String): LinkShareResult
     }
+
+    enum class LinkShareResult { Shared, Copied }
 
     /**
      * Interface for launching various image-related actions.

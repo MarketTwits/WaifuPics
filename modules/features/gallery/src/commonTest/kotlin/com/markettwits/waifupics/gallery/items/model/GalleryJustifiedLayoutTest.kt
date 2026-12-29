@@ -72,6 +72,21 @@ class GalleryJustifiedLayoutTest {
         assertNull(plan(listOf(photo(1))).single().photoAt(200f, 10f))
     }
 
+    @Test fun pinchInGutterAnchorsNearestPhotoAtSameRelativeHeight() {
+        val geometry = variableGeometry()
+        assertNull(geometry.nearestPhoto(0, 100f))
+        assertEquals(1, geometry.nearestPhoto(1, 123f))
+        assertEquals(2, geometry.nearestPhoto(1, 125f))
+        assertEquals(4, geometry.nearestPhoto(4, 300f))
+        val anchor = GalleryAnchor(2, viewportY = 240, fraction = 0.5f)
+        assertEquals(GalleryScrollTarget(1, -192), geometry.target(anchor))
+        val section = GallerySection(null, (1..4).map { photo(it) })
+        val grid = GalleryScrollGeometry(listOf(section), 2, 48, 160, 8, 8, 8, 300)
+        assertEquals(2, grid.nearestPhoto(2, 0f))
+        assertEquals(GalleryScrollTarget(1, -160), grid.target(anchor))
+        assertNull(grid.target(anchor.copy(id = 100)))
+    }
+
     private fun variableGeometry(): GalleryScrollGeometry {
         val a = GallerySection(LocalDate(2026, 10, 9), listOf(photo(1), photo(2), photo(3)))
         val b = GallerySection(LocalDate(2026, 10, 8), listOf(photo(4)))

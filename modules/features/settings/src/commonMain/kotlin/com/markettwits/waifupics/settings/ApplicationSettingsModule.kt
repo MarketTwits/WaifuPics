@@ -1,5 +1,6 @@
 package com.markettwits.waifupics.settings
 
+import com.markettwits.waifupics.paths.dataDirectory
 import com.markettwits.waifupics.cache.kstore.storeOfWrapper
 import com.markettwits.waifupics.paths.cacheDirectory
 import io.github.xxfast.kstore.KStore
@@ -10,7 +11,8 @@ import org.koin.dsl.module
 val applicationSettingsModule = module {
     single<KStore<ApplicationSettings>> {
         storeOfWrapper(
-            path = cacheDirectory("com.markettwits.waifupics"),
+            path = dataDirectory("com.markettwits.waifupics"),
+            legacyPath = cacheDirectory("com.markettwits.waifupics"),
             fileName = "nekoSettings"
         )
     }

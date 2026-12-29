@@ -22,9 +22,11 @@ kotlin{
     }
     sourceSets.wasmJsMain.dependencies {
         implementation(libs.kstore.storage)
+        implementation(libs.kotlinx.browser)
     }
     sourceSets.jsMain.dependencies {
         implementation(libs.kstore.storage)
+        implementation(libs.kotlinx.browser)
     }
     sourceSets.iosMain.dependencies {
         implementation(libs.kstore.file)

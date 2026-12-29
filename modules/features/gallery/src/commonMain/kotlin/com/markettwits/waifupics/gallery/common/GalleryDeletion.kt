@@ -1,5 +1,7 @@
 package com.markettwits.waifupics.gallery.common
 
+import com.markettwits.cache.image.ImageFavoriteCache
+import com.markettwits.cache.image.FavoriteIdentity
 import com.markettwits.cache.image.FavoriteImageRemoval
 import com.markettwits.cache.image.ImageCacheRepository
 import kotlinx.coroutines.NonCancellable
@@ -20,21 +22,21 @@ class GalleryDeletion(private val cache: ImageCacheRepository) {
     private val removals = mutableListOf<FavoriteImageRemoval>()
     private var version = 0L
     private var batchStartToken: Long? = null
-    private var focusId: Int? = null
+    private var focus: ImageFavoriteCache? = null
     private val mutableNotice = MutableStateFlow<GalleryDeletionNotice?>(null)
     val notice = mutableNotice.asStateFlow()
-    private val mutableRestoredFocus = MutableSharedFlow<Int>(extraBufferCapacity = 1)
+    private val mutableRestoredFocus = MutableSharedFlow<ImageFavoriteCache>(extraBufferCapacity = 1)
     val restoredFocus = mutableRestoredFocus.asSharedFlow()
 
-    suspend fun delete(ids: Set<Int>, viewerFocus: Int? = null): Boolean = mutex.withLock {
-        if (ids.isEmpty()) return@withLock false
+    suspend fun delete(expected: Set<FavoriteIdentity>, viewerFocus: Int? = null): Boolean = mutex.withLock {
+        if (expected.isEmpty()) return@withLock false
         // Do not lose an undo snapshot if the initiating screen leaves during the store write.
         withContext(NonCancellable) {
             try {
-                val removal = cache.removeForUndo(ids)
+                val removal = cache.removeForUndo(expected)
                 if (removal.removed.isEmpty()) return@withContext false
                 removals.add(removal)
-                focusId = viewerFocus
+                focus = removal.removed.firstOrNull { it.id == viewerFocus }
                 publish()
                 true
             } catch (_: Exception) {
@@ -51,7 +53,7 @@ class GalleryDeletion(private val cache: ImageCacheRepository) {
         withContext(NonCancellable) {
             try {
                 cache.restoreRemoved(removals.toList())
-                focusId?.let { mutableRestoredFocus.tryEmit(it) }
+                focus?.let { mutableRestoredFocus.tryEmit(it) }
                 clear()
                 true
             } catch (_: Exception) {
@@ -75,7 +77,7 @@ class GalleryDeletion(private val cache: ImageCacheRepository) {
 
     private fun clear() {
         removals.clear()
-        focusId = null
+        focus = null
         batchStartToken = null
         mutableNotice.value = null
     }

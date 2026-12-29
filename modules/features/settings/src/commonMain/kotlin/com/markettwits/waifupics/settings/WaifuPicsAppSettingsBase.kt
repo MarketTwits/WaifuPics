@@ -11,8 +11,8 @@ internal class WaifuPicsAppSettingsBase(
     override suspend fun settings(): ApplicationSettings =
         store.get() ?: ApplicationSettings.defaultApplicationSettings
 
-    override suspend fun updateSettings(applicationSettings: ApplicationSettings) {
-        store.set(applicationSettings)
+    override suspend fun updateSettings(transform: (ApplicationSettings) -> ApplicationSettings) {
+        store.update { current -> transform(current ?: ApplicationSettings.defaultApplicationSettings) }
     }
 
     override suspend fun observeSettings(): Flow<ApplicationSettings> =

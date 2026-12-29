@@ -12,13 +12,16 @@ import com.markettwits.waifupics.random.model.RandomImageState
 import com.markettwits.waifupics.random.viewmodel.ImageViewModel
 import com.markettwits.waifupics.random.viewmodel.LoadedImageCommunication
 import com.markettwits.waifupics.random.viewmodel.RandomImageCommunication
+import com.markettwits.waifupics.settings.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -35,6 +38,42 @@ import kotlin.test.assertFalse
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ImageViewModelTest {
+    private val settings = object : WaifuPicsAppSettings {
+        val value = MutableStateFlow(ApplicationSettings.defaultApplicationSettings)
+        var readDelay = 0L
+        override suspend fun settings(): ApplicationSettings {
+            kotlinx.coroutines.delay(readDelay)
+            return value.value
+        }
+        override suspend fun observeSettings() = value
+        override suspend fun updateSettings(transform: (ApplicationSettings) -> ApplicationSettings) {
+            value.value = transform(value.value)
+        }
+    }
+
+    @Test fun restoresOnlySafeVisibleImagesBeforeTheFeedArrives() = runTest {
+        settings.updateSettings { it.copy(lastSafePhoto = LastSafePhoto(42, image(42).imageUrl,
+            emptyList(), "", null, emptyList())) }
+        settings.readDelay = 450
+        val gate = CompletableDeferred<Unit>()
+        repository.fetch = { gate.await(); listOf(image(1, "explicit"), image(2)) }
+        model = ImageViewModel.Base(filters, RandomImageCommunication.Base(), LoadedImageCommunication.Base(),
+            repository, share, cache, libraryDispatcher = Dispatchers.Main, settings = settings)
+        store.put("feed", model)
+        advanceTimeBy(451)
+        assertEquals(image(42), model.images().value.first())
+        gate.complete(Unit)
+        settle()
+        model.obtainImageState(2, image(2).imageUrl, loaded(2))
+        model.onPageChanged(1)
+        model.obtainImageState(1, image(1).imageUrl, loaded(1))
+        advanceUntilIdle()
+        assertEquals(42, settings.settings().lastSafePhoto?.id)
+        model.onPageChanged(2)
+        advanceUntilIdle()
+        assertEquals(2, settings.settings().lastSafePhoto?.id)
+    }
+
     private val store = ViewModelStore()
     private lateinit var filters: FilterCommunication
     private lateinit var repository: FakeRepository
@@ -51,7 +90,7 @@ class ImageViewModelTest {
         cache = FakeCache()
         model = ImageViewModel.Base(
             filters, RandomImageCommunication.Base(), LoadedImageCommunication.Base(),
-            repository, share, cache
+            repository, share, cache, libraryDispatcher = Dispatchers.Main, settings = settings
         )
         store.put("feed", model)
     }
@@ -171,6 +210,79 @@ class ImageViewModelTest {
         settle()
         assertEquals(listOf(image(1).imageUrl), share.urls)
         assertEquals(listOf(1), repository.favorites.map { it.first })
+    }
+
+    @Test
+    fun imageShareReportsPreparationAndAllowsRetryAfterFailure() = runTest {
+        settle()
+        model.obtainImageState(1, image(1).imageUrl, loaded(1))
+        val preparation = CompletableDeferred<Unit>()
+        share.beforeImageShare = { preparation.await() }
+
+        model.onClickShareImage()
+        model.onClickShareImage()
+        runCurrent()
+        assertTrue(model.isPreparingShare.value)
+        assertEquals(listOf(image(1).imageUrl), share.urls)
+
+        preparation.completeExceptionally(IllegalStateException("download failed"))
+        runCurrent()
+        assertFalse(model.isPreparingShare.value)
+        assertEquals("download failed", assertIs<RandomImageState.Error>(model.state().value).message)
+
+        share.beforeImageShare = {}
+        model.onClickShareImage()
+        runCurrent()
+        assertEquals(listOf(image(1).imageUrl, image(1).imageUrl), share.urls)
+        assertFalse(model.isPreparingShare.value)
+    }
+
+    @Test
+    fun cancelShareStopsPreparationAndAllowsAnotherAttempt() = runTest {
+        settle()
+        model.obtainImageState(1, image(1).imageUrl, loaded(1))
+        val download = CompletableDeferred<Unit>()
+        var stopped = false
+        share.beforeImageShare = {
+            try {
+                download.await()
+            } finally {
+                stopped = true
+            }
+        }
+
+        model.onClickShareImage()
+        assertTrue(model.isPreparingShare.value)
+        model.cancelSharePreparation()
+        runCurrent()
+
+        assertTrue(stopped)
+        assertFalse(model.isPreparingShare.value)
+        assertIs<RandomImageState.Success>(model.state().value)
+
+        share.beforeImageShare = {}
+        model.onClickShareImage()
+        assertEquals(listOf(image(1).imageUrl, image(1).imageUrl), share.urls)
+        assertFalse(model.isPreparingShare.value)
+    }
+
+    @Test
+    fun linkShareUsesTheOriginalUrlWithoutPreparingAnAttachment() = runTest {
+        repository.fetch = { listOf(
+            image(1).copy(imageData = ImageSourceUi("https://example.com/art/1", "safe")),
+            image(2)
+        ) }
+        settle()
+        model.obtainImageState(1, image(1).imageUrl, loaded(1))
+
+        model.onClickShareLink()
+        model.onPageChanged(1)
+        runCurrent()
+
+        assertEquals(listOf(image(1).imageUrl), share.links)
+        assertTrue(share.urls.isEmpty())
+        assertFalse(model.isPreparingShare.value)
+        model.imageLinksCopied.first()
     }
 
     @Test
@@ -364,6 +476,41 @@ class ImageViewModelTest {
     }
 
     @Test
+    fun stalledNetworkReleasesInitialNavigationAndRetryRecovers() = runTest {
+        repository.fetch = { kotlinx.coroutines.awaitCancellation() }
+        runCurrent()
+        assertTrue(model.isFetching().value)
+        advanceUntilIdle()
+        assertFalse(model.isFetching().value)
+        assertNull(model.requestedPage().value)
+        assertIs<RandomImageState.Error>(model.state().value)
+        repository.fetch = { listOf(image(100)) }
+        model.retryLoading()
+        model.retryLoading()
+        settle()
+        assertEquals(2, repository.requests.size)
+        assertEquals(100, assertIs<RandomImageState.Success>(model.state().value).id)
+    }
+
+    @Test
+    fun networkHandoverKeepsCurrentPhotoUntilTheNewPageArrives() = runTest {
+        settle()
+        val previous = model.images().value
+        repository.fetch = { kotlinx.coroutines.awaitCancellation() }
+        val index = previous.lastIndex
+        model.onPageChanged(index)
+        advanceUntilIdle()
+        assertEquals(previous, model.images().value)
+        assertEquals(index, model.currentIndex().value)
+        assertFalse(model.isFetching().value)
+        repository.fetch = { listOf(image(500)) }
+        model.retryLoading()
+        settle()
+        assertEquals(previous + image(500), model.images().value)
+        assertEquals(index, model.currentIndex().value)
+    }
+
+    @Test
     fun explicitPaginationRetryDoesNotAdvanceOrLaunchDuplicateRequests() = runTest {
         settle()
         repository.fetch = { throw IllegalStateException("offline") }
@@ -380,6 +527,26 @@ class ImageViewModelTest {
         assertEquals(4, model.currentIndex().value)
         assertNull(model.requestedPage().value)
         assertFalse(model.isFetching().value)
+    }
+
+    @Test
+    fun longSessionRetainsActiveImageAndBoundsHistory() = runTest {
+        var next = 1
+        repository.fetch = { List(10) { image(next++) } }
+        settle()
+        repeat(30) {
+            val index = model.images().value.lastIndex
+            val current = model.images().value[index] as RandomImageState.Success
+            model.obtainImageState(current.id, current.imageUrl, loaded(current.id))
+            model.onPageChanged(index)
+            settle()
+            assertTrue(model.images().value.size <= 100)
+            assertEquals(current, model.images().value[model.currentIndex().value])
+            assertEquals(current.id, assertIs<ImageState.Success>(model.loadedImageState().value).id)
+        }
+        model.onClickShareImage()
+        settle()
+        assertEquals(listOf(image(300).imageUrl), share.urls)
     }
 
     private fun TestScope.settle() {
@@ -402,7 +569,6 @@ class ImageViewModelTest {
             requests.add(filters)
             return fetch(filters)
         }
-        override suspend fun fetchRandomImage(filters: List<String>): RandomImageState = fetch(filters).first()
         override suspend fun toggleFavorite(id: Int, width: Int, height: Int, url: String, isProtected: Boolean, metadata: com.markettwits.cache.image.FavoriteImageMetadata?) {
             favorites.add(id to isProtected)
             favoriteMetadata.add(metadata)
@@ -410,8 +576,19 @@ class ImageViewModelTest {
     }
     private class FakeShare : ImageIntentAction.ShareImage {
         val urls = mutableListOf<String>()
-        override suspend fun shareImage(imagePath: String) { urls.add(imagePath) }
-        override suspend fun shareImage(imagePath: List<String>) { urls.addAll(imagePath) }
+        val links = mutableListOf<String>()
+        var beforeImageShare: suspend () -> Unit = {}
+        override suspend fun shareImage(imagePath: String) {
+            urls.add(imagePath)
+            beforeImageShare()
+        }
+        override suspend fun shareImages(imagePaths: List<String>) {
+            error("The feed only shares one image at a time")
+        }
+        override suspend fun shareImageLink(imageUrl: String): ImageIntentAction.LinkShareResult {
+            links.add(imageUrl)
+            return ImageIntentAction.LinkShareResult.Copied
+        }
     }
 }
 
@@ -419,10 +596,9 @@ internal class FakeCache : ImageCacheRepository {
     private val images = MutableStateFlow(emptyList<ImageFavoriteCache>())
     val additions = mutableListOf<ImageFavoriteCache>()
     var beforeAdd: suspend () -> Unit = { }
-    override suspend fun removeForUndo(ids: Set<Int>) = com.markettwits.cache.image.FavoriteImageRemoval(emptyList(), emptyList())
+    override suspend fun removeForUndo(expected: Set<com.markettwits.cache.image.FavoriteIdentity>) = com.markettwits.cache.image.FavoriteImageRemoval(emptyList(), emptyList())
     override suspend fun restoreRemoved(removals: List<com.markettwits.cache.image.FavoriteImageRemoval>) = Unit
     override fun observe() = images
-    override suspend fun fetch() = images.value
     override suspend fun addToFavorite(id: Int, width: Int, height: Int, url: String, isProtected: Boolean, metadata: com.markettwits.cache.image.FavoriteImageMetadata?) {
         beforeAdd()
         val saved = ImageFavoriteCache(id, url, width, height, 0L, isProtected, metadata)
@@ -430,7 +606,4 @@ internal class FakeCache : ImageCacheRepository {
         images.value += saved
     }
     override suspend fun addOrDelete(id: Int, width: Int, height: Int, url: String, isProtected: Boolean, metadata: com.markettwits.cache.image.FavoriteImageMetadata?) = Unit
-    override suspend fun deleteList(id: List<Int>, url: List<String>) = Unit
-    override suspend fun delete(id: Int) = Unit
-    override suspend fun delete(imageUrl: String) = Unit
 }

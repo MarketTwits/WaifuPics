@@ -2,7 +2,7 @@ package com.markettwits.waifupics.gallery.items.components.empty_item
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -23,7 +23,7 @@ import waifupics.modules.features.gallery.generated.resources.ic_heart
 internal fun EmptyGalleryItem() {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .widthIn(max = 380.dp)
             .padding(16.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally

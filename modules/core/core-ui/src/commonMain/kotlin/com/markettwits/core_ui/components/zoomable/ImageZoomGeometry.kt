@@ -4,7 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
+import com.markettwits.core_ui.components.image.fitArtworkSize
 
 internal enum class ImageZoomStage { Fit, Cover, Original, Gesture }
 
@@ -31,9 +31,9 @@ internal data class ImageZoomGeometry(val coverScale: Float, val originalScale: 
     }
 
     companion object {
-        fun calculate(viewport: Size, imagePixels: Size, maxScale: Float): ImageZoomGeometry? {
+        fun calculate(viewport: Size, imagePixels: Size, maxScale: Float, allowUpscaling: Boolean = true): ImageZoomGeometry? {
             if (!viewport.validPixels() || !imagePixels.validPixels() || !maxScale.isFinite() || maxScale < 1f) return null
-            val fit = min(viewport.width / imagePixels.width, viewport.height / imagePixels.height)
+            val fit = fitArtworkSize(imagePixels, viewport, allowUpscaling).width / imagePixels.width
             val cover = max(viewport.width / imagePixels.width, viewport.height / imagePixels.height) / fit
             return ImageZoomGeometry(cover.coerceIn(1f, maxScale), (1f / fit).coerceIn(1f, maxScale), maxScale)
         }

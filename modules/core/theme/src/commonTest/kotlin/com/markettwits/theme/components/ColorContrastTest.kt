@@ -5,9 +5,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlin.test.assertEquals
 
 class ColorContrastTest {
-    @Test fun lightThemeKeepsReadableMaterialContent() = verify(LightColorScheme)
+    @Test fun lightThemeKeepsReadableMaterialContent() {
+        assertEquals(Color.White, LightColorScheme.onPrimary)
+        verify(LightColorScheme)
+    }
     @Test fun darkThemeKeepsReadableMaterialContent() = verify(DarkColorScheme)
 
     private fun verify(scheme: ColorScheme) {
@@ -16,11 +20,18 @@ class ColorContrastTest {
             "surface" to (scheme.surface to scheme.onSurface),
             "sheet" to (scheme.surfaceContainerLow to scheme.onSurface),
             "sheet secondary text" to (scheme.surfaceContainerLow to scheme.onSurfaceVariant),
-            "action surface" to (scheme.surfaceContainerHigh to scheme.onSurface),
+            "toolbar caption" to (scheme.surfaceContainerHigh to scheme.onSurfaceVariant),
+            "toolbar active icon" to (scheme.surfaceContainerHigh to scheme.primary),
+            "primary text action" to (scheme.surface to scheme.primary),
             "primary button" to (scheme.primary to scheme.onPrimary),
             "tonal button" to (scheme.secondaryContainer to scheme.onSecondaryContainer),
             "selected item" to (scheme.primaryContainer to scheme.onPrimaryContainer),
             "error" to (scheme.errorContainer to scheme.onErrorContainer),
+            "text action" to (scheme.surface to scheme.secondary),
+            "destructive action" to (scheme.surfaceContainerHigh to scheme.error),
+            "favorite action" to (scheme.primaryContainer to scheme.secondary),
+            "snackbar action" to (scheme.inverseSurface to scheme.inversePrimary),
+            "snackbar label" to (scheme.inverseSurface to scheme.inverseOnSurface),
             "links" to (scheme.background to scheme.secondary),
             "outlined actions" to (scheme.surfaceContainerLow to scheme.secondary)
         )

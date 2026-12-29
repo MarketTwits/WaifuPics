@@ -29,8 +29,9 @@
     <string name="copy_palette_color">Copy color %1$s</string>
     <string name="image_source_open_failed">Couldn’t open source</string>
     <string name="reset_image_zoom">Reset zoom</string>
-    <string name="close_full_image">Close image</string>
-    <string name="full_image">Full image</string>
+    <string name="hide_controls">Hide controls</string>
+    <string name="show_controls">Show controls</string>
+    <string name="exit_full_screen">Exit full screen</string>
     <string name="zoomed_image">Zoomed image</string>
     <string name="original_image_size">Image at original size</string>
     <string name="image_report_message">Do you think that this image does not correspond to this category ?</string>
@@ -41,4 +42,19 @@
     <string name="suggestive">Suggestive</string>
     <string name="borderline">Borderline</string>
     <string name="explicit_18">Explicit (18+)</string>
+    <string name="zoom_in">Zoom in</string>
+    <string name="zoom_out">Zoom out</string>
+    <string name="next_image">Next image</string>
+    <string name="remove_favorite">Remove from favorites</string>
+    <string name="add_favorite">Add to favorites</string>
+    <string name="share_image">Share image</string>
+    <string name="age_rating_filters">Age rating filters</string>
+    <string name="image_action_failed">Couldn’t complete the action. Check your connection and free space, then try again.</string>
+    <string name="share">Share</string>
+    <string name="favorite">Favorite</string>
+    <string name="favorited">Favorited</string>
+    <plurals name="feed_tag_count">
+        <item quantity="one">%1$d tag</item>
+        <item quantity="other">%1$d tags</item>
+    </plurals>
 </resources>

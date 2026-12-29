@@ -1,5 +1,7 @@
 package com.markettwits.waifupics.gallery.items.components
 
+import com.markettwits.core_ui.components.guide.*
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
@@ -29,7 +31,7 @@ import com.markettwits.theme.components.WaifuSize
 import kotlinx.coroutines.delay
 import com.markettwits.waifupics.gallery.items.model.GallerySection
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
@@ -40,14 +42,20 @@ import kotlin.time.ExperimentalTime
 @OptIn(ExperimentalTime::class)
 @Composable
 internal fun rememberGalleryToday(): LocalDate {
-    val today by produceState(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date) {
+    val today by produceState(Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date) {
         while (true) {
-            value = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            value = Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
             delay(60_000)
         }
     }
     return today
 }
+
+// Web loads resources asynchronously. The first composition can have an empty month array.
+@Composable
+private fun galleryMonthName(date: LocalDate): String =
+    stringArrayResource(Res.array.gallery_months).getOrNull(date.month.ordinal)
+        ?: (date.month.ordinal + 1).toString()
 
 @Composable
 internal fun galleryDateLabel(date: LocalDate?, today: LocalDate): String = when {
@@ -55,7 +63,7 @@ internal fun galleryDateLabel(date: LocalDate?, today: LocalDate): String = when
     date == today -> stringResource(Res.string.gallery_today)
     date.toEpochDays() == today.toEpochDays() - 1 -> stringResource(Res.string.gallery_yesterday)
     else -> stringResource(Res.string.gallery_date, date.day,
-        stringArrayResource(Res.array.gallery_months)[date.month.ordinal],
+        galleryMonthName(date),
         if (date.year == today.year) "" else date.year.toString()).trim()
 }
 
@@ -63,7 +71,7 @@ internal fun galleryDateLabel(date: LocalDate?, today: LocalDate): String = when
 internal fun galleryPeriodLabel(date: LocalDate?): String = if (date == null)
     stringResource(Res.string.gallery_undated)
 else stringResource(Res.string.gallery_period,
-    stringArrayResource(Res.array.gallery_months)[date.month.ordinal], date.year)
+    galleryMonthName(date), date.year)
 
 @Composable
 internal fun galleryMonthLabel(date: LocalDate?, today: LocalDate): String = when {
@@ -72,11 +80,11 @@ internal fun galleryMonthLabel(date: LocalDate?, today: LocalDate): String = whe
     else -> galleryPeriodLabel(date)
 }
 
-internal val GalleryDateHeaderHeight = 40.dp
+internal val GalleryDateHeaderHeight = WaifuSize.touchTarget
 
 @Composable
 internal fun GalleryDateHeader(label: String, count: Int, selectedCount: Int,
-    onSelectGroup: () -> Unit, onLayout: (() -> Unit)?) {
+    onSelectGroup: () -> Unit, onLayout: (() -> Unit)?, onSearch: (() -> Unit)? = null) {
     val selectDescription = stringResource(Res.string.gallery_select_group, label)
     val deselectDescription = stringResource(Res.string.gallery_deselect_group, label)
     val selection = when (selectedCount) {
@@ -110,6 +118,15 @@ internal fun GalleryDateHeader(label: String, count: Int, selectedCount: Int,
                 }, null, Modifier.size(20.dp),
                     tint = if (selection == ToggleableState.Off) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
             }
+            if (onSearch != null) {
+                val description = stringResource(Res.string.gallery_search)
+                val interaction = remember { MutableInteractionSource() }
+                GalleryHeaderControl(interaction,
+                    Modifier.guideTarget(Tip.Search).clickable(interactionSource = interaction, indication = null,
+                        role = Role.Button, onClick = onSearch).semantics { contentDescription = description }) {
+                    Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             if (onLayout != null) {
                 val description = stringResource(Res.string.gallery_layout)
                 GalleryHeaderControl(layoutInteraction,
@@ -140,13 +157,13 @@ private fun GalleryHeaderControl(interaction: MutableInteractionSource, modifier
 /** One fixed slot owns the date and its actions throughout scrolling. */
 @Composable
 internal fun GalleryPinnedDateHeader(section: GallerySection, byMonth: Boolean, today: LocalDate,
-    selectedIds: Set<Int>, onSelectGroup: () -> Unit, onLayout: () -> Unit) {
+    selectedIds: Set<Int>, onSelectGroup: () -> Unit, onLayout: () -> Unit, onSearch: (() -> Unit)? = null) {
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background, shadowElevation = 1.dp) {
         Box(Modifier.padding(horizontal = WaifuSpacing.content)) {
             GalleryDateHeader(
                 label = if (byMonth) galleryMonthLabel(section.date, today) else galleryDateLabel(section.date, today),
-                count = section.images.size, selectedCount = section.images.count { it.id in selectedIds },
-                onSelectGroup = onSelectGroup, onLayout = onLayout)
+                count = section.images.size, selectedCount = section.selectedCount(selectedIds),
+                onSelectGroup = onSelectGroup, onLayout = onLayout, onSearch = onSearch)
         }
     }
 }

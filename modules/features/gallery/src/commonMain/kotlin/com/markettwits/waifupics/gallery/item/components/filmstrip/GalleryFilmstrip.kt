@@ -1,7 +1,6 @@
 package com.markettwits.waifupics.gallery.item.components.filmstrip
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -31,7 +30,7 @@ import kotlin.math.abs
 
 /** User scrolling previews photos; only the final centered item is committed to the pager. */
 @Composable
-internal fun GalleryFilmstrip(images: List<ImageFavoriteUi>, selectedIndex: Int,
+internal fun GalleryFilmstrip(images: List<ImageFavoriteUi>, selectedIndex: Int, retryGeneration: Int,
     onPreview: (Int?) -> Unit, onSelect: (Int, Boolean) -> Unit) {
     if (images.size <= 1) return
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex.coerceIn(images.indices))
@@ -82,20 +81,22 @@ internal fun GalleryFilmstrip(images: List<ImageFavoriteUi>, selectedIndex: Int,
             flingBehavior = rememberFilmstripFlingBehavior()) {
             itemsIndexed(images, key = { _, image -> image.id }) { index, image ->
                 val active = index == focused
-                val width by animateDpAsState(if (active) 40.dp else 32.dp, tween(180), label = "Thumbnail width")
-                val height by animateDpAsState(if (active) 52.dp else 42.dp, tween(180), label = "Thumbnail height")
+                val width by animateDpAsState(if (active) 40.dp else 32.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Thumbnail width")
+                val height by animateDpAsState(if (active) 52.dp else 42.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Thumbnail height")
                 val description = stringResource(Res.string.gallery_viewer_photo, index + 1, images.size)
                 Box(Modifier.width(extent).fillMaxHeight().selectable(active, role = Role.Tab, onClick = {
                     if (!scrubbing) {
                         select(index, true)
                     }
                 }).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
-                    AsyncImage(model = rememberGalleryImageRequest(image), contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(width, height).clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .border(if (active) 2.dp else 0.dp,
-                                if (active) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
-                                MaterialTheme.shapes.small))
+                    key(retryGeneration) {
+                        AsyncImage(model = rememberGalleryImageRequest(image), contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(width, height).clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(if (active) 2.dp else 0.dp,
+                                    if (active) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                                    MaterialTheme.shapes.small))
+                    }
                 }
             }
         }

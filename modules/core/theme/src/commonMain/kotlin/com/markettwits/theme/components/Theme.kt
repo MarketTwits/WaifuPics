@@ -1,7 +1,8 @@
 package com.markettwits.theme.components
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -26,7 +27,8 @@ fun WaifuPicsTheme(
         if (!reveal.isAnimating) isDarkTheme(dark)
     }
     CompositionLocalProvider(LocalWaifuDarkTheme provides dark, LocalThemeReveal provides reveal) {
-        MaterialTheme(
+        MaterialExpressiveTheme(
+            motionScheme = MotionScheme.expressive(),
             colorScheme = systemColorPallet(theme = theme.value, systemIsDark = isSystemInDarkTheme(),
                 animateColors = !reveal.isAnimating),
             shapes = Shapes,

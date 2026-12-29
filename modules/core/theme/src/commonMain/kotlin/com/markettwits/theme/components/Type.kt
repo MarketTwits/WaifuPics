@@ -26,6 +26,21 @@ fun waifuTypography(): Typography {
             labelLarge = base.labelLarge.copy(fontFamily = family),
             labelMedium = base.labelMedium.copy(fontFamily = family),
             labelSmall = base.labelSmall.copy(fontFamily = family),
+            displayLargeEmphasized = base.displayLargeEmphasized.copy(fontFamily = family),
+            displayMediumEmphasized = base.displayMediumEmphasized.copy(fontFamily = family),
+            displaySmallEmphasized = base.displaySmallEmphasized.copy(fontFamily = family),
+            headlineLargeEmphasized = base.headlineLargeEmphasized.copy(fontFamily = family),
+            headlineMediumEmphasized = base.headlineMediumEmphasized.copy(fontFamily = family),
+            headlineSmallEmphasized = base.headlineSmallEmphasized.copy(fontFamily = family),
+            titleLargeEmphasized = base.titleLargeEmphasized.copy(fontFamily = family),
+            titleMediumEmphasized = base.titleMediumEmphasized.copy(fontFamily = family),
+            titleSmallEmphasized = base.titleSmallEmphasized.copy(fontFamily = family),
+            bodyLargeEmphasized = base.bodyLargeEmphasized.copy(fontFamily = family),
+            bodyMediumEmphasized = base.bodyMediumEmphasized.copy(fontFamily = family),
+            bodySmallEmphasized = base.bodySmallEmphasized.copy(fontFamily = family),
+            labelLargeEmphasized = base.labelLargeEmphasized.copy(fontFamily = family),
+            labelMediumEmphasized = base.labelMediumEmphasized.copy(fontFamily = family),
+            labelSmallEmphasized = base.labelSmallEmphasized.copy(fontFamily = family),
         )
     }
 }

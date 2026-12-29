@@ -6,7 +6,7 @@ interface WaifuPicsAppSettings {
 
     suspend fun settings() : ApplicationSettings
 
-    suspend fun updateSettings(applicationSettings: ApplicationSettings)
+    suspend fun updateSettings(transform: (ApplicationSettings) -> ApplicationSettings)
 
     suspend fun observeSettings() : Flow<ApplicationSettings>
 

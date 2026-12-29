@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="description" content="Explore images, collect favorites and browse your offline albums in WaifuPics.">
+  <meta name="theme-color" content="#fff8f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191113" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="./favicon.png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <title>WaifuPics</title>
+  <style>
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#fff8f8; color:#291a1c }
+    #startup { position:fixed; inset:0; z-index:9999; background:inherit; display:grid;
+      justify-items:center; align-content:center; gap:18px; font:600 22px system-ui,sans-serif }
+    #startup img { border-radius:24px }
+    #startup progress { width:112px; height:6px; accent-color:#c92a44 }
+    #startup button { background:#bc1938; color:white; padding:12px 24px; border:0;
+      border-radius:28px; font:500 16px system-ui,sans-serif; cursor:pointer }
+    #startup small { font:400 15px system-ui,sans-serif }
+    @media (prefers-color-scheme:dark) { html, body { background:#191113; color:#ffecee } }
+  </style>
+</head>
+<body>
+  <div id="startup" role="status">
+    <img src="./icon-192.png" width="82" height="82" alt="">
+    WaifuPics
+    <progress aria-label="Opening WaifuPics"></progress>
+    <small hidden>Couldn't start. Check your connection.</small>
+    <button hidden onclick="location.reload()">Try again</button>
+    <noscript>Enable JavaScript to open WaifuPics.</noscript>
+  </div>
+  <script src="./nekos-proxy-config.js"></script>
+  <script src="./startup.js"></script>
+
+</body>
+</html>

@@ -1,9 +1,7 @@
 package com.markettwits.waifupics.gallery.items.components.communication
 
-import androidx.compose.runtime.mutableStateListOf
-import com.markettwits.waifupics.communication.ListCommunication
+import androidx.compose.runtime.mutableStateOf
 import com.markettwits.waifupics.communication.StateCommunication
-import com.markettwits.waifupics.gallery.item.viewmodel.GalleryScreenViewModel
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUi
 import com.markettwits.waifupics.gallery.items.model.ImageFavoriteUiState
 
@@ -22,14 +20,16 @@ interface SelectedModeCommunication : StateCommunication.Mutable<Boolean> {
         SelectedModeCommunication
 }
 
-interface SelectedImageCommunication : ListCommunication.Mutable<ImageFavoriteUi> {
-    class Base : ListCommunication.Abstract<ImageFavoriteUi>(mutableStateListOf()),
-        SelectedImageCommunication
-}
+interface SelectedImageCommunication {
+    fun fetch(): List<ImageFavoriteUi.Base>
+    fun replace(images: List<ImageFavoriteUi.Base>)
+    fun clear() = replace(emptyList())
 
-interface GalleryScreenLabelsCommunication :
-    StateCommunication.Mutable<GalleryScreenViewModel.Labels> {
-    class Base :
-        StateCommunication.Abstract<GalleryScreenViewModel.Labels>(GalleryScreenViewModel.Labels.Empty),
-        GalleryScreenLabelsCommunication
+    class Base : SelectedImageCommunication {
+        private val items = mutableStateOf<List<ImageFavoriteUi.Base>>(emptyList())
+        override fun fetch() = items.value
+        override fun replace(images: List<ImageFavoriteUi.Base>) {
+            items.value = images.toList()
+        }
+    }
 }

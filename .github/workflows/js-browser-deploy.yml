@@ -32,31 +32,26 @@ jobs:
         with:
           cache-provider: basic
 
-      - name: Build production JS distribution
+      - name: Build production JS and Wasm distributions
         run: >-
           ./gradlew :modules:instances:web:jsBrowserDistribution
           :modules:instances:web:wasmJsBrowserDistribution
-          --no-configuration-cache
           --max-workers=2
           -Dorg.gradle.jvmargs='-Xmx5g -Dfile.encoding=UTF-8'
 
-      - name: Assemble JS and Wasm web distributions
-        run: |
-          mkdir -p website/wasm
-          cp -R modules/instances/web/build/dist/js/productionExecutable/. website/
-          cp -R modules/instances/web/build/dist/wasmJs/productionExecutable/. website/wasm/
-
-      - name: Configure production Nekos API proxy
-        if: github.event_name != 'pull_request'
+      - name: Stage installable JS and Wasm apps
         env:
           NEKOS_PROXY_BASE_URL: ${{ vars.NEKOS_PROXY_BASE_URL }}
         run: |
-          test -n "$NEKOS_PROXY_BASE_URL"
-          printf 'globalThis.WAIFUPICS_NEKOS_API_URL = "%s";\n' "$NEKOS_PROXY_BASE_URL" > website/nekos-proxy-config.js
-          cp website/nekos-proxy-config.js website/wasm/nekos-proxy-config.js
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            test -n "$NEKOS_PROXY_BASE_URL"
+          fi
+          python3 scripts/prepare_web.py website --proxy "$NEKOS_PROXY_BASE_URL"
 
       - name: Verify deploy directory
         run: |
+          test -f website/sw.js
+          test -f website/wasm/sw.js
           test -f website/index.html
           test -f website/composeApp.js
           test -f website/favicon.ico
@@ -64,9 +59,14 @@ jobs:
           test -f website/wasm/composeApp.js
           test -f website/wasm/favicon.ico
 
+      - name: Check startup, offline mode and updates in Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/web-smoke" --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+          NODE_PATH="$RUNNER_TEMP/web-smoke/node_modules" node scripts/web_smoke.cjs website
+
       - name: Deploy to GitHub Pages
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
-        uses: JamesIves/github-pages-deploy-action@v4.8.0
+        uses: JamesIves/github-pages-deploy-action@v4.9.0
         with:
           branch: gh-pages
           folder: website

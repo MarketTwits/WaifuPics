@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalWasmDsl::class)
 
 import extension.libs
+import extension.model.ApkConfig
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 plugins {
@@ -12,8 +13,10 @@ kotlin {
     jvm()
     jvmToolchain(libs.versions.jvm.get().toInt())
     android {
-        compileSdk = extension.model.ApkConfig.COMPILE_SDK_VERSION
-        minSdk = extension.model.ApkConfig.MIN_SDK_VERSION
+        compileSdk {
+            version = release(ApkConfig.COMPILE_SDK_VERSION) { minorApiLevel = ApkConfig.COMPILE_SDK_MINOR }
+        }
+        minSdk = ApkConfig.MIN_SDK_VERSION
         androidResources.enable = true
         withHostTest {}
     }

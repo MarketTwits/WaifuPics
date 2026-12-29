@@ -6,31 +6,18 @@
 -dontwarn kotlinx.datetime.**
 -dontwarn org.slf4j.**
 -keep class org.slf4j.**{ *; }
--keep class kotlin.** { *; }
--keep class kotlinx.coroutines.** { *; }
 -keep class org.jetbrains.skia.** { *; }
 -keep class org.jetbrains.skiko.** { *; }
--keep class io.ktor.serialization.** {*;}
--keep class kotlinx.serialization.** {*;}
 -dontwarn  org.apache.**
 -dontwarn  okhttp3.internal.**
 
 -dontwarn androidx.compose.**
 
- -keepclassmembers class kotlinx.serialization.json.** {
-     *** Companion;
- }
- -keepclasseswithmembers class kotlinx.serialization.json.** {
-     kotlinx.serialization.KSerializer serializer(...);
- }
- -keep class com.arkivanov.** {*;}
- -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
- -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
- -keepclassmembernames class kotlinx.** {
-     volatile <fields>;
- }
- -keep class coil3.** {*;}
- -keep class java.time.** {*;}
+# Serializers are looked up through companion objects after obfuscation.
+-keepclassmembers class com.markettwits.** {
+    *** Companion;
+    kotlinx.serialization.KSerializer serializer(...);
+}
 
 # Ktor locates the default JVM engine through META-INF/services. The service
 # descriptor is named after this interface and contains OkHttpEngineContainer.
