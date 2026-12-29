@@ -83,7 +83,8 @@ jobs:
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          image="system-images;android-35;google_apis;x86_64"
+          # The test uses local fixtures. Use a test device without first-run Google services.
+          image="system-images;android-35;aosp_atd;x86_64"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "$image"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name GalleryCI --package "$image" --device pixel_6
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx GalleryCI
@@ -103,8 +104,15 @@ jobs:
             fi
             sleep 2
           done
-          adb shell input keyevent 82
-          python3 scripts/android_performance.py "$ANDROID_SERIAL" check
+          adb shell wm dismiss-keyguard
+          adb shell input keyevent KEYCODE_HOME
+          adb shell am wait-for-broadcast-idle
+          if ! python3 scripts/android_performance.py "$ANDROID_SERIAL" check; then
+            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+            adb logcat -b crash -d -t 80 || true
+            adb logcat -d -s ActivityTaskManager ActivityManager WindowManager | tail -100 || true
+            exit 1
+          fi
       - name: Print diagnostics on failure
         if: failure()
         run: tail -100 "$RUNNER_TEMP/emulator.log" || true
