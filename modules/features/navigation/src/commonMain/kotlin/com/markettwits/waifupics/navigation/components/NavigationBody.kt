@@ -5,6 +5,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.markettwits.theme.components.WaifuSpacing
@@ -27,6 +30,7 @@ fun NavigationBody(modifier: Modifier = Modifier, contentPadding: PaddingValues 
             navigationItems.forEach { item ->
                 NavigationDrawerItem(
                     label = { Text(item.title, style = MaterialTheme.typography.titleMedium) },
+                    badge = { UpdateBadge(item) },
                     selected = selectedTitle == item.title,
                     onClick = { onClick(item) },
                     shape = MaterialTheme.shapes.medium,
@@ -38,3 +42,13 @@ fun NavigationBody(modifier: Modifier = Modifier, contentPadding: PaddingValues 
 }
 
 internal val navigationItems = listOf(NavigationItem.Home(), NavigationItem.Favorite(), NavigationItem.About())
+
+val LocalUpdateAvailable = compositionLocalOf { false }
+
+@Composable
+internal fun UpdateBadge(item: NavigationItem) {
+    if (item is NavigationItem.About && LocalUpdateAvailable.current) {
+        Badge(Modifier.size(10.dp).semantics { contentDescription = "Update available" },
+            containerColor = MaterialTheme.colorScheme.primary)
+    }
+}

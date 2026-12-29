@@ -1,5 +1,6 @@
 package com.markettwits.waifupics.navigation.components
 
+import com.markettwits.core_ui.components.guide.GuidePause
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
@@ -40,6 +41,7 @@ fun NavigationScreen(
     // the drawer when a desktop window shrinks across the rail breakpoint in one frame.
     val drawerState = key(showNavigationRail) { rememberDrawerState(initialValue = DrawerValue.Closed) }
     val scope = rememberCoroutineScope()
+    GuidePause(!showNavigationRail && (drawerState.isOpen || drawerState.isAnimationRunning))
     WaifuBackHandler(enabled = !showNavigationRail && drawerState.isOpen) {
         scope.launch { drawerState.close() }
     }

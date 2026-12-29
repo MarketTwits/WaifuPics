@@ -59,6 +59,7 @@ internal fun WaifuNavigationRail(
             navigationItems.forEach { item ->
                 NavigationDrawerItem(
                     label = { Text(item.title, style = MaterialTheme.typography.titleMedium) },
+                    badge = { UpdateBadge(item) },
                     selected = selectedTitle == item.title,
                     onClick = { onNavigate(item) },
                     shape = MaterialTheme.shapes.medium,
