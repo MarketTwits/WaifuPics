@@ -11,6 +11,15 @@ string|image_copy_failed|Q291bGRu4oCZdCBjb3B5IHRvIGNsaXBib2FyZA==
 string|image_not_provided|Tm90IHByb3ZpZGVk
 string|image_palette_copy_hint|VGFwIGEgY29sb3IgdG8gY29weSBIRVg=
 string|image_palette_title|Q29sb3IgcGFsZXR0ZQ==
+string|image_preparation_cancel|Q2FuY2Vs
+string|image_preparing_save|UHJlcGFyaW5nIHRvIHNhdmXigKY=
+string|image_preparing_share|UHJlcGFyaW5nIHRvIHNoYXJl4oCm
+string|image_share_link_copied|SW1hZ2UgbGluayBjb3BpZWQ=
+string|image_share_link_hint|U2VuZCBhIGRpcmVjdCBsaW5rIHRvIHRoZSBvcmlnaW5hbCBpbWFnZQ==
+string|image_share_link|U2hhcmUgbGluaw==
+string|image_share_media_hint|U2VuZCBhcyBhIHBob3RvIGF0IGl0cyBvcmlnaW5hbCByZXNvbHV0aW9u
+string|image_share_media|U2hhcmUgYXMgaW1hZ2U=
+string|image_share_title|U2hhcmU=
 string|image_source_open_failed|Q291bGRu4oCZdCBvcGVuIHNvdXJjZQ==
 string|image_source|U291cmNl
 string|image_tags|VGFncw==
