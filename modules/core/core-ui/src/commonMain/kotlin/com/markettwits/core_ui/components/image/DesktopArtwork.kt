@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineStart
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.markettwits.core_ui.components.zoomable.ScrollGesturePropagation
 import com.markettwits.core_ui.components.zoomable.ZoomState
 import com.markettwits.core_ui.components.zoomable.zoomable
 import kotlinx.coroutines.launch
@@ -75,14 +76,16 @@ fun ArtworkScaleMenu(state: DesktopArtworkState) {
 }
 
 /** Dimensions are backing pixels, including on Retina. The original bitmap is never resampled for export. */
-internal fun artworkFrame(source: Size, viewport: Size, density: Float, mode: ArtworkScale): Size {
+fun artworkFrame(source: Size, viewport: Size, density: Float, mode: ArtworkScale, framed: Boolean = false): Size {
     if (!source.hasPixels() || !viewport.hasPixels()) return Size.Zero
     val limit = when (mode) {
         ArtworkScale.Auto -> density.coerceIn(1f, 1.25f)
         ArtworkScale.Actual -> 1f
         ArtworkScale.Fit -> Float.POSITIVE_INFINITY
     }
-    return source * minOf(viewport.width / source.width, viewport.height / source.height, limit)
+    // Keep room for the shadow on both sides, including in short landscape windows.
+    val inset = if (framed) (24f * density).coerceAtMost(viewport.minDimension * .1f) else 0f
+    return source * minOf((viewport.width - inset) / source.width, (viewport.height - inset) / source.height, limit)
 }
 
 @Composable
@@ -103,17 +106,15 @@ fun DesktopArtwork(
     painter: Painter, pixels: Size, state: DesktopArtworkState, zoom: ZoomState,
     active: Boolean, enabled: Boolean, description: String, onTap: () -> Unit,
     modifier: Modifier = Modifier, framed: Boolean = true, onFavorite: ((Offset) -> Unit)? = null,
+    imageUrl: String,
     decorate: @Composable (Modifier) -> Modifier = { it }
 ) {
     val density = LocalDensity.current
     // A neighbouring page may receive pointer events before its full image is ready.
     val tap by rememberUpdatedState(if (enabled) onTap else null)
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-        // Leave room for the shadow inside the clipped pager, even for tall portraits.
-        val inset = if (framed) with(density) { 24.dp.toPx() }
-            .coerceAtMost(minOf(constraints.maxWidth, constraints.maxHeight) * .1f) else 0f
-        val viewport = Size(constraints.maxWidth - inset, constraints.maxHeight - inset)
-        val frame = artworkFrame(pixels, viewport, density.density, state.mode)
+        val viewport = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        val frame = artworkFrame(pixels, viewport, density.density, state.mode, framed)
         if (!frame.hasPixels()) return@BoxWithConstraints
         val base = frame.width / pixels.width
         if (active) {
@@ -123,16 +124,29 @@ fun DesktopArtwork(
             }
             SideEffect { state.base = base }
         }
-        LaunchedEffect(zoom, frame, state.revision, active) {
+        // Window resizing, toggling the rail and opening Info can change the frame every tick.
+        // Only a new image or an explicit scale selection should reset a manual zoom.
+        var initialized by remember(zoom, imageUrl, active, state.revision) { mutableStateOf(false) }
+        LaunchedEffect(zoom, imageUrl, frame, state.revision, active) {
+            if (initialized && active && onFavorite != null &&
+                (state.mode != ArtworkScale.Actual || zoom.scale > 1f)) {
+                zoom.resizeArtwork(frame)
+                return@LaunchedEffect
+            }
             // The zoom viewport and the visible image must agree on the unzoomed bounds.
             zoom.setContentSize(frame, allowUpscaling = false)
             zoom.reset()
             if (active && state.mode == ArtworkScale.Actual && base < 1f) {
                 zoom.changeScaleAtCenter((1f / base).coerceAtMost(zoom.maxScale), snap())
             }
+            initialized = true
         }
-        val wheel = artworkWheel(zoom, enabled && onFavorite == null)
+        val magnified by remember(zoom) { derivedStateOf { zoom.scale > 1f } }
+        val wheel = artworkWheel(zoom, enabled && (onFavorite == null || !framed || magnified))
         Box(Modifier.fillMaxSize().then(wheel).zoomable(zoom, zoomEnabled = enabled,
+            enableOneFingerZoom = onFavorite == null, panWhileHeld = onFavorite != null,
+            scrollGesturePropagation = if (onFavorite != null) ScrollGesturePropagation.NotZoomed
+                else ScrollGesturePropagation.ContentEdge,
             onTap = { tap?.invoke() },
             onDoubleTap = { position ->
                 if (enabled) {
@@ -140,9 +154,10 @@ fun DesktopArtwork(
                 }
             }), contentAlignment = Alignment.Center) {
             val bounds = with(density) { Modifier.size(frame.width.toDp(), frame.height.toDp()) }
-            val border = if (framed && zoom.scale <= 1.01f)
+            val border = if (framed && !magnified)
                 Modifier.shadow(10.dp, RoundedCornerShape(10.dp), clip = true) else Modifier
-            Image(painter, description, decorate(bounds).then(border), contentScale = ContentScale.Fit)
+            Image(painter, description, decorate(bounds).then(border)
+                .desktopPhoto(imageUrl, painter, active && enabled, !magnified), contentScale = ContentScale.Fit)
         }
     }
 }

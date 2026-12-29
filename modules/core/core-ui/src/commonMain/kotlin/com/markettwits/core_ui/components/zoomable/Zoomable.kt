@@ -18,6 +18,11 @@ package com.markettwits.core_ui.components.zoomable
 
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.input.pointer.PointerType
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -70,42 +75,62 @@ private suspend fun PointerInputScope.detectTransformGestures(
     cancelIfZoomCanceled: Boolean,
     canConsumeGesture: (pan: Offset, zoom: Float) -> Boolean,
     onGesture: (centroid: Offset, pan: Offset, zoom: Float, timeMillis: Long) -> Unit,
-    onGestureStart: () -> Unit = {},
+    onGestureStart: (PointerInputChange, Long) -> Unit,
+    endHold: () -> Boolean,
+    isHolding: () -> Boolean,
+    onHoldPan: (Offset, Offset, Long) -> Unit,
     onGestureEnd: () -> Unit = {},
     onTap: (position: Offset) -> Unit = {},
     onDoubleTap: (position: Offset) -> Unit = {},
     enableOneFingerZoom: Boolean = true,
 ) = awaitEachGesture {
     val firstDown = awaitFirstDown(requireUnconsumed = false)
-    onGestureStart()
+    onGestureStart(firstDown, viewConfiguration.longPressTimeoutMillis)
 
     var firstUp: PointerInputChange = firstDown
     var hasMoved = false
     var isMultiTouch = false
     var isLongPressed = false
     var isCanceled = false
-    forEachPointerEventUntilReleased(
-        onCancel = { isCanceled = true },
-    ) { event, isTouchSlopPast ->
-        if (isTouchSlopPast) {
-            val zoomChange = event.calculateZoom()
-            val panChange = event.calculatePan()
-            if (zoomChange != 1f || panChange != Offset.Zero) {
-                val centroid = event.calculateCentroid(useCurrent = true)
-                val timeMillis = event.changes[0].uptimeMillis
-                if (canConsumeGesture(panChange, zoomChange)) {
-                    onGesture(centroid, panChange, zoomChange, timeMillis)
-                    event.consumePositionChanges()
+    try {
+        forEachPointerEventUntilReleased(
+            onCancel = { isCanceled = true },
+        ) { event, isTouchSlopPast ->
+            if (isHolding()) {
+                isLongPressed = true
+                // A stationary MOVE must remain unconsumed: the final pass would
+                // otherwise mistake our own event for cancellation by the pager.
+                if (isTouchSlopPast) {
+                    if (event.changes.size == 1 && event.changes[0].pressed) {
+                        onHoldPan(event.changes[0].position, event.calculatePan(), event.changes[0].uptimeMillis)
+                    }
+                    event.changes.fastForEach { it.consume() }
                 }
+                return@forEachPointerEventUntilReleased true
             }
-            hasMoved = true
+            if ((isTouchSlopPast || event.changes.size > 1) && endHold()) isLongPressed = true
+            if (isTouchSlopPast) {
+                val zoomChange = event.calculateZoom()
+                val panChange = event.calculatePan()
+                if (zoomChange != 1f || panChange != Offset.Zero) {
+                    val centroid = event.calculateCentroid(useCurrent = true)
+                    val timeMillis = event.changes[0].uptimeMillis
+                    if (canConsumeGesture(panChange, zoomChange)) {
+                        onGesture(centroid, panChange, zoomChange, timeMillis)
+                        event.consumePositionChanges()
+                    }
+                }
+                hasMoved = true
+            }
+            if (event.changes.size > 1) {
+                isMultiTouch = true
+            }
+            firstUp = event.changes[0]
+            val cancelGesture = cancelIfZoomCanceled && isMultiTouch && event.changes.size == 1
+            !cancelGesture
         }
-        if (event.changes.size > 1) {
-            isMultiTouch = true
-        }
-        firstUp = event.changes[0]
-        val cancelGesture = cancelIfZoomCanceled && isMultiTouch && event.changes.size == 1
-        !cancelGesture
+    } finally {
+        if (endHold()) isLongPressed = true
     }
 
     if (firstUp.uptimeMillis - firstDown.uptimeMillis > viewConfiguration.longPressTimeoutMillis) {
@@ -126,7 +151,15 @@ private suspend fun PointerInputScope.detectTransformGestures(
                 onCancel = { isSecondCanceled = true }
             ) { event, isTouchSlopPast ->
                 if (isTouchSlopPast) {
-                    if (enableOneFingerZoom) {
+                    if (!enableOneFingerZoom) {
+                        // A pinch or a pan can start immediately after a tap.
+                        val zoom = event.calculateZoom()
+                        val pan = event.calculatePan()
+                        if ((zoom != 1f || pan != Offset.Zero) && canConsumeGesture(pan, zoom)) {
+                            onGesture(event.calculateCentroid(), pan, zoom, event.changes[0].uptimeMillis)
+                            event.consumePositionChanges()
+                        }
+                    } else {
                         val panChange = event.calculatePan()
                         val zoomChange = 1f + panChange.y * 0.004f
                         if (zoomChange != 1f) {
@@ -156,7 +189,7 @@ private suspend fun PointerInputScope.detectTransformGestures(
             }
         }
     }
-    onGestureEnd()
+    if (!isLongPressed || hasMoved) onGestureEnd()
 }
 
 /**
@@ -289,6 +322,7 @@ enum class ScrollGesturePropagation {
  *     Even if this is false, [onTap] and [onDoubleTap] will be called.
  * @param enableOneFingerZoom If true, enable one finger zoom gesture,
  *     double tap followed by vertical scrolling.
+ * @param panWhileHeld Allow panning during the temporary long-press zoom.
  * @param scrollGesturePropagation specifies when scroll gestures are
  *     propagated to the parent composable element.
  * @param onTap will be called when single tap is detected on the element.
@@ -300,6 +334,7 @@ fun Modifier.zoomable(
     zoomState: ZoomState,
     zoomEnabled: Boolean = true,
     enableOneFingerZoom: Boolean = true,
+    panWhileHeld: Boolean = false,
     scrollGesturePropagation: ScrollGesturePropagation = ScrollGesturePropagation.ContentEdge,
     onTap: (position: Offset) -> Unit = {},
     onDoubleTap: suspend (position: Offset) -> Unit = { position ->
@@ -309,6 +344,7 @@ fun Modifier.zoomable(
     zoomState = zoomState,
     zoomEnabled = zoomEnabled,
     enableOneFingerZoom = enableOneFingerZoom,
+    panWhileHeld = panWhileHeld,
     snapBackEnabled = false,
     scrollGesturePropagation = scrollGesturePropagation,
     onTap = onTap,
@@ -324,6 +360,7 @@ fun Modifier.snapBackZoomable(
     zoomState = zoomState,
     zoomEnabled = zoomEnabled,
     enableOneFingerZoom = false,
+    panWhileHeld = false,
     snapBackEnabled = true,
     scrollGesturePropagation = ScrollGesturePropagation.NotZoomed,
     onTap = onTap,
@@ -334,6 +371,7 @@ private data class ZoomableElement(
     val zoomState: ZoomState,
     val zoomEnabled: Boolean,
     val enableOneFingerZoom: Boolean,
+    val panWhileHeld: Boolean,
     val snapBackEnabled: Boolean,
     val scrollGesturePropagation: ScrollGesturePropagation,
     val onTap: (position: Offset) -> Unit,
@@ -343,6 +381,7 @@ private data class ZoomableElement(
         zoomState,
         zoomEnabled,
         enableOneFingerZoom,
+        panWhileHeld,
         snapBackEnabled,
         scrollGesturePropagation,
         onTap,
@@ -354,6 +393,7 @@ private data class ZoomableElement(
             zoomState,
             zoomEnabled,
             enableOneFingerZoom,
+            panWhileHeld,
             snapBackEnabled,
             scrollGesturePropagation,
             onTap,
@@ -366,6 +406,7 @@ private data class ZoomableElement(
         properties["zoomState"] = zoomState
         properties["zoomEnabled"] = zoomEnabled
         properties["enableOneFingerZoom"] = enableOneFingerZoom
+        properties["panWhileHeld"] = panWhileHeld
         properties["snapBackEnabled"] = snapBackEnabled
         properties["scrollGesturePropagation"] = scrollGesturePropagation
         properties["onTap"] = onTap
@@ -377,6 +418,7 @@ private class ZoomableNode(
     var zoomState: ZoomState,
     var zoomEnabled: Boolean,
     var enableOneFingerZoom: Boolean,
+    var panWhileHeld: Boolean,
     var snapBackEnabled: Boolean,
     var scrollGesturePropagation: ScrollGesturePropagation,
     var onTap: (position: Offset) -> Unit,
@@ -388,6 +430,7 @@ private class ZoomableNode(
         zoomState: ZoomState,
         zoomEnabled: Boolean,
         enableOneFingerZoom: Boolean,
+        panWhileHeld: Boolean,
         snapBackEnabled: Boolean,
         scrollGesturePropagation: ScrollGesturePropagation,
         onTap: (position: Offset) -> Unit,
@@ -397,9 +440,13 @@ private class ZoomableNode(
             zoomState.setLayoutSize(measuredSize)
             this.zoomState = zoomState
         }
-        if (!zoomEnabled) tapEligible = false
+        if (!zoomEnabled) {
+            tapEligible = false
+            finishHold()
+        }
         this.zoomEnabled = zoomEnabled
         this.enableOneFingerZoom = enableOneFingerZoom
+        this.panWhileHeld = panWhileHeld
         this.scrollGesturePropagation = scrollGesturePropagation
         this.snapBackEnabled = snapBackEnabled
         this.onTap = onTap
@@ -410,13 +457,56 @@ private class ZoomableNode(
     // finish opening in that interval, so checking readiness only on release is too late.
     private var tapEligible = false
 
+    private var holdJob: Job? = null
+    private var held: ZoomState? = null
+    private var returning: Job? = null
+
+    private fun finishHold(): Boolean {
+        holdJob?.cancel()
+        holdJob = null
+        val zoom = held ?: return false
+        held = null
+        if (isAttached) returning = coroutineScope.launch {
+            zoom.changeScaleAtCenter(1f, tween(150))
+        }
+        return true
+    }
+
     val pointerInputNode = delegate(SuspendingPointerInputModifierNode {
         detectTransformGestures(
             cancelIfZoomCanceled = snapBackEnabled,
-            onGestureStart = {
+            isHolding = { held != null },
+            onHoldPan = { point, pan, time ->
+                val zoom = held
+                if (panWhileHeld && zoom != null && pan != Offset.Zero) {
+                    // Finish any remaining approach to 2x before taking over the transform.
+                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        zoom.applyGesture(pan, 2f.coerceAtMost(zoom.maxScale) / zoom.scale, point, time)
+                    }
+                }
+            },
+            endHold = ::finishHold,
+            onGestureStart = { down, timeout ->
                 tapEligible = zoomEnabled
                 resetConsumeGesture()
+                if (returning?.isActive == true) {
+                    returning?.cancel()
+                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) { zoomState.reset() }
+                }
                 zoomState.startGesture()
+                // Mouse drags export files. Only a stationary single touch may peek.
+                if (zoomEnabled && !snapBackEnabled && down.type == PointerType.Touch &&
+                    !down.isConsumed && zoomState.scale == 1f) {
+                    val zoom = zoomState
+                    val point = down.position
+                    holdJob = coroutineScope.launch {
+                        delay(timeout)
+                        if (zoomEnabled && zoom === zoomState && zoom.scale == 1f) {
+                            held = zoom
+                            zoom.changeScale(2f, point, tween(160))
+                        }
+                    }
+                }
             },
             canConsumeGesture = { pan, zoom ->
                 zoomEnabled && canConsumeGesture(pan, zoom)
@@ -434,13 +524,7 @@ private class ZoomableNode(
                 }
             },
             onGestureEnd = {
-                coroutineScope.launch {
-                    if (snapBackEnabled || zoomState.scale < 1f) {
-                        zoomState.changeScale(1f, Offset.Zero)
-                    } else {
-                        zoomState.startFling()
-                    }
-                }
+                coroutineScope.launch { zoomState.finishGesture(snapBackEnabled) }
             },
             onTap = { position -> if (tapEligible) onTap(position) },
             onDoubleTap = { position ->
@@ -460,7 +544,7 @@ private class ZoomableNode(
 
     private fun canConsumeGesture(pan: Offset, zoom: Float): Boolean {
         val currentValue = consumeGesture
-        if (currentValue != null) {
+        if (currentValue != null && zoom == 1f) {
             return currentValue
         }
 

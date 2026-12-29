@@ -118,7 +118,7 @@ fun WaifuImageLinkFeedback(copiedLinks: Flow<Unit>, snackbar: WaifuSnackbarState
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun WaifuImagePreparationDialog(saving: Boolean = false, fraction: Float? = null,
-    details: String? = null, onCancel: () -> Unit) {
+    details: String? = null, title: String? = null, onCancel: () -> Unit) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(200); visible = true }
     if (!visible) {
@@ -133,7 +133,7 @@ fun WaifuImagePreparationDialog(saving: Boolean = false, fraction: Float? = null
                 Row(horizontalArrangement = Arrangement.spacedBy(WaifuSpacing.content),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (fraction == null) WaifuLoadingIndicator(Modifier.size(32.dp))
-                    Text(stringResource(if (saving) Res.string.image_preparing_save else Res.string.image_preparing_share),
+                    Text(title ?: stringResource(if (saving) Res.string.image_preparing_save else Res.string.image_preparing_share),
                         modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 }
                 if (fraction != null) {

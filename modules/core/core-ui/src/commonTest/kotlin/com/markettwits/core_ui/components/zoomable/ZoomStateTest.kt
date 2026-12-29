@@ -24,6 +24,44 @@ class ZoomStateTest {
         setLayoutSize(Size(100f, 200f))
     }
 
+    @Test fun reversePinchLeavesNoInvisibleZoomToBlockTheNextSwipe() = runTest {
+        val zoom = state()
+        val point = Offset(74f, 92f)
+        zoom.applyGesture(Offset.Zero, 164f / 70f, point, 0)
+        zoom.finishGesture(snapBack = false)
+        assertTrue(zoom.scale > 2f)
+        zoom.applyGesture(Offset.Zero, 70.001f / 164f, point, 80)
+        assertTrue(zoom.scale > 1f)
+        zoom.finishGesture(snapBack = false)
+        assertEquals(1f, zoom.scale)
+        assertEquals(0f, zoom.offsetX)
+        assertEquals(0f, zoom.offsetY)
+        assertFalse(zoom.willChangeOffset(Offset(0f, -100f)))
+    }
+
+    @Test fun aDeliberatePinchKeepsTheImageZoomedAfterRelease() = runTest {
+        val zoom = state()
+        zoom.applyGesture(Offset.Zero, 1.25f, Offset(70f, 100f), 0)
+        zoom.finishGesture(snapBack = false)
+        assertEquals(1.25f, zoom.scale)
+        assertEquals(-5f, zoom.offsetX)
+    }
+
+    @Test fun resizingZoomedArtworkPreservesPixelScaleAndClampsToFit() = runTest {
+        val zoom = state()
+        zoom.resizeArtwork(Size(100f, 60f))
+        zoom.applyGesture(Offset.Zero, 2f, Offset(50f, 100f), 0)
+        zoom.setLayoutSize(Size(80f, 200f))
+        zoom.resizeArtwork(Size(80f, 48f))
+        assertEquals(2.5f, zoom.scale)
+        zoom.setLayoutSize(Size(400f, 400f))
+        zoom.resizeArtwork(Size(300f, 180f))
+        assertEquals(1f, zoom.scale)
+        assertEquals(0f, zoom.offsetX)
+        zoom.resizeArtwork(Size(50f, 30f))
+        assertEquals(1f, zoom.scale)
+    }
+
     @Test fun precisionWheelAccumulatesBeforeTheNextFrameAndKeepsPointerAnchor() = runTest {
         val state = state()
         val point = Offset(70f, 100f)

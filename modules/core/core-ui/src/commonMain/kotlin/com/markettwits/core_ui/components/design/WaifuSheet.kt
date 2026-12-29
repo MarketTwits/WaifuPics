@@ -1,5 +1,6 @@
 package com.markettwits.core_ui.components.design
 
+import com.markettwits.core_ui.components.guide.GuidePause
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material.icons.Icons
@@ -42,6 +43,7 @@ fun WaifuSheet(
     ),
     content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit
 ) {
+    GuidePause(true)
     val scope = rememberCoroutineScope()
     var closing by remember(sheetState) { mutableStateOf(false) }
     var dismissed by remember(sheetState) { mutableStateOf(false) }

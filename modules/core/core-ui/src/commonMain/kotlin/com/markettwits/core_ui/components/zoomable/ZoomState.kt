@@ -132,6 +132,18 @@ class ZoomState(
         updateFitContentSize()
     }
 
+    /** Keep the same physical magnification when the fitted frame changes under a zoomed photo. */
+    internal suspend fun resizeArtwork(frame: Size) {
+        if (!frame.validPixels()) return
+        val target = if (scale > 1f && contentSize.validPixels())
+            (scale * contentSize.width / frame.width).coerceIn(1f, maxScale) else 1f
+        setContentSize(frame, allowUpscaling = false)
+        if (target == scale) return
+        _scale.snapTo(target)
+        updateFitContentSize()
+        doubleTapStage = if (target == 1f) ImageZoomStage.Fit else ImageZoomStage.Gesture
+    }
+
     private var allowUpscaling = true
     private var fitContentSize = Size.Zero
 
@@ -304,6 +316,16 @@ class ZoomState(
         val boundX = max((newSize.width - layoutSize.width), 0f) * 0.5f
         val boundY = max((newSize.height - layoutSize.height), 0f) * 0.5f
         return Rect(-boundX, -boundY, boundX, boundY)
+    }
+
+    internal suspend fun finishGesture(snapBack: Boolean) {
+        when {
+            snapBack || scale < 1f -> changeScaleAtCenter(1f)
+            // Reciprocal pinch deltas can leave a scale just above 1. The image
+            // looks fitted, but the next drag would still be consumed as a pan.
+            scale > 1f && scale <= 1.01f -> reset()
+            else -> startFling()
+        }
     }
 
     internal suspend fun startFling() {
